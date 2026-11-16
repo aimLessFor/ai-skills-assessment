@@ -7,23 +7,20 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from app.core.database import Base
+import app.models  # noqa: F401
 
-# Загружаем переменные окружения из .env в корне проекта
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env", override=True)
 
-# Получаем URL подключения к PostgreSQL
 DATABASE_URL = os.getenv("DATABASE_URL")
 
 if not DATABASE_URL:
     raise RuntimeError("DATABASE_URL не найдена в .env")
 
-# Передаём Alembic метаданные моделей SQLAlchemy
 target_metadata = Base.metadata
 
 config = context.config
 
-# Передаём URL базе данных из .env
 config.set_main_option(
     "sqlalchemy.url",
     DATABASE_URL.replace("%", "%%")

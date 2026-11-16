@@ -1,0 +1,24 @@
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: skillai-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-skillai}
+      POSTGRES_USER: ${POSTGRES_USER:-skillai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skillai_dev_password}
+    ports:
+      - "55432:5432"
+    volumes:
+      - skillai_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${POSTGRES_USER:-skillai} -d ${POSTGRES_DB:-skillai}
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  skillai_postgres_data:

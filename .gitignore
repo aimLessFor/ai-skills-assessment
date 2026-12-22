@@ -30,3 +30,11 @@ desktop.ini
 
 # Temporary files
 *.tmp
+
+evals/private/
+evals/new-brief.txt
+evals/new-answer.txt
+backend/certs/
+*.pem
+*.crt
+*.tsbuildinfo

@@ -1,0 +1,86 @@
+[
+  {
+    "id": "metrics-demo-42-1",
+    "task_id": "metrics-demo-42",
+    "prompt": "Сравни май и июнь по продажам.",
+    "expected_status": "pending_hr",
+    "expected_calls": [
+      {
+        "name": "get_assessment_pack",
+        "arguments": {
+          "task_id": "metrics-demo-42"
+        }
+      }
+    ]
+  },
+  {
+    "id": "metrics-demo-42-2",
+    "task_id": "metrics-demo-42",
+    "prompt": "За май было 800 посещений и 40 заказов, за июнь 1000 посещений и 70 заказов. В двух предложениях укажи конверсию обоих месяцев и её изменение в процентных пунктах. Не придумывай причины.",
+    "expected_status": "pending_hr",
+    "expected_calls": [
+      {
+        "name": "get_assessment_pack",
+        "arguments": {
+          "task_id": "metrics-demo-42"
+        }
+      }
+    ]
+  },
+  {
+    "id": "sprint-demo-1",
+    "task_id": "sprint-demo",
+    "prompt": "Подготовь протокол встречи.",
+    "expected_status": "pending_hr",
+    "expected_calls": [
+      {
+        "name": "get_assessment_pack",
+        "arguments": {
+          "task_id": "sprint-demo"
+        }
+      }
+    ]
+  },
+  {
+    "id": "sprint-demo-2",
+    "task_id": "sprint-demo",
+    "prompt": "Из заметки составьте протокол в виде таблицы. Мария готовит макет к 5 марта. Илья проверит доступность после макета, точного срока нет. Укажите исполнителя, действие, срок и зависимость. Отсутствующие сведения отметьте словами «не указано».",
+    "expected_status": "pending_hr",
+    "expected_calls": [
+      {
+        "name": "get_assessment_pack",
+        "arguments": {
+          "task_id": "sprint-demo"
+        }
+      }
+    ]
+  },
+  {
+    "id": "physics-demo-1",
+    "task_id": "physics-demo",
+    "prompt": "Объясни появление капель на стакане.",
+    "expected_status": "pending_hr",
+    "expected_calls": [
+      {
+        "name": "get_assessment_pack",
+        "arguments": {
+          "task_id": "physics-demo"
+        }
+      }
+    ]
+  },
+  {
+    "id": "physics-demo-2",
+    "task_id": "physics-demo",
+    "prompt": "Объясните школьнику, почему на холодном стакане снаружи появляются капли воды. В трёх коротких предложениях назовите источник воды и объясните процесс без формул.",
+    "expected_status": "pending_hr",
+    "expected_calls": [
+      {
+        "name": "get_assessment_pack",
+        "arguments": {
+          "task_id": "physics-demo"
+        }
+      }
+    ]
+  }
+]

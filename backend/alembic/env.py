@@ -1,21 +1,12 @@
 
-import os
-from pathlib import Path
-
-from dotenv import load_dotenv
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from app.core.database import Base
+from app.core.database import Base, DATABASE_URL
 import app.models  # noqa: F401
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-load_dotenv(PROJECT_ROOT / ".env", override=True)
-
-DATABASE_URL = os.getenv("DATABASE_URL")
-
 if not DATABASE_URL:
-    raise RuntimeError("DATABASE_URL не найдена в .env")
+    raise RuntimeError("DATABASE_URL не настроена")
 
 target_metadata = Base.metadata
 

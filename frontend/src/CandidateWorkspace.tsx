@@ -3,7 +3,16 @@ import { api, ApiError, errorMessage, type Submission } from "./api";
 import { LoadError, ModeBadge, Notice, ProcessingLabel, TextBlock, useResource } from "./ui";
 
 const isWaiting = (submission?: Submission) => submission?.processing_status === "queued" || submission?.processing_status === "running";
-const isComplete = (submission?: Submission) => submission?.processing_status === "pending_hr" || submission?.processing_status === "legacy";
+const isComplete = (submission?: Submission) => ["pending_hr", "legacy", "approved", "rejected"].includes(submission?.processing_status || "");
+
+function AIUsage({ auth }: { auth: string }) {
+  const load = useCallback((signal: AbortSignal) => api.aiUsage(auth, signal), [auth]);
+  const entries = useResource(load);
+  return <section className="work-section" aria-labelledby="ai-usage-heading">
+    <div className="section-heading"><h2 id="ai-usage-heading">Профиль «Использование ИИ»</h2><button className="button secondary" type="button" onClick={entries.reload} disabled={entries.state.status === "loading"}>Обновить профиль</button></div>
+    <div className="form-panel">{entries.state.status === "loading" ? <p role="status">Загрузка профиля…</p> : entries.state.status === "error" ? <LoadError message={entries.state.message} retry={entries.reload} /> : entries.state.data.length === 0 ? <p className="muted">Подтверждённых рекомендаций пока нет.</p> : entries.state.data.map(item => <article className="profile-entry" key={item.id}><h3>{item.task_title}</h3><ModeBadge mode={item.mode} /><p className="muted">Подтверждено {new Date(item.approved_at).toLocaleString("ru-RU")}</p><TextBlock>{item.recommendation}</TextBlock></article>)}</div>
+  </section>;
+}
 
 export default function CandidateWorkspace({ auth }: { auth: string }) {
   const load = useCallback(async (signal: AbortSignal) => {
@@ -119,5 +128,6 @@ export default function CandidateWorkspace({ auth }: { auth: string }) {
           </div>
         </section>
       </div>}
+    <AIUsage auth={auth} />
   </div>;
 }

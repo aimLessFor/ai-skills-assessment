@@ -126,6 +126,8 @@ th { background: #f5f7fb; font-weight: 650; }
 .journal summary { cursor: pointer; font-weight: 650; min-height: 44px; padding: 10px 0; }
 .journal-entry { border-top: 1px solid var(--border); padding: 12px 0; }
 .journal-entry .text-block { margin-top: 6px; }
+.review-editor, .profile-entry { border-top: 1px solid var(--border); padding-top: 17px; margin-top: 20px; }
+.review-editor > * + *, .profile-entry > * + * { margin-top: 12px; }
 
 @media (max-width: 810px) {
   .login-layout { grid-template-columns: minmax(0, 1fr); gap: 25px; padding: 42px 0; }

@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.submission import SubmissionStatus
 from app.schemas.evaluation import EvaluationResponse
+from app.schemas.review import ReviewResponse
 
 
 class SubmissionCreate(BaseModel):
@@ -45,7 +46,7 @@ class ProcessingError(BaseModel):
     stage: str
 
 
-ProcessingStatus = Literal["queued", "running", "failed", "pending_hr", "not_started", "legacy"]
+ProcessingStatus = Literal["queued", "running", "failed", "pending_hr", "not_started", "legacy", "approved", "rejected"]
 LLMMode = Literal["mock", "live"]
 
 
@@ -110,3 +111,4 @@ class HRSubmissionReport(CandidateSubmissionResponse):
     prompt_analysis: PromptAnalysisResponse | None = None
     evaluation: EvaluationResponse | None = None
     interactions: list[ReportLog]
+    review: ReviewResponse | None = None

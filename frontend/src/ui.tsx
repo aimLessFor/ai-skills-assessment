@@ -40,6 +40,8 @@ export const statusLabels: Record<ProcessingStatus, string> = {
   pending_hr: "Ожидает решения HR",
   not_started: "Не начато",
   legacy: "Ранее сохранённая сдача",
+  approved: "Подтверждено HR",
+  rejected: "Отклонено HR",
 };
 
 export function ProcessingLabel({ status }: { status: ProcessingStatus }) {

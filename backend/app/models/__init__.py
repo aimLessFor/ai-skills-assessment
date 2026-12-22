@@ -7,6 +7,7 @@ from app.models.assessment_invitation import AssessmentInvitation
 from app.models.submission import Submission, SubmissionStatus
 from app.models.interaction_log import InteractionLog
 from app.models.evaluation import Evaluation
+from app.models.hr_review import HRReview
 
 __all__ = [
     "User",
@@ -20,4 +21,5 @@ __all__ = [
     "SubmissionStatus",
     "InteractionLog",
     "Evaluation",
+    "HRReview",
 ]

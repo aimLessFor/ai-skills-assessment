@@ -71,3 +71,5 @@ class Evaluation(Base):
         "Submission",
         back_populates="evaluation",
     )
+
+    review: Mapped["HRReview | None"] = relationship(back_populates="evaluation", uselist=False, cascade="all, delete-orphan")

@@ -9,6 +9,8 @@ from app.core.auth import Principal, get_current_user, require_candidate, requir
 from app.core.database import get_db
 from app.core.llm import create_client, propose_task
 from app.core.tasks import candidate_tasks_query, publish_task, published_response
+from app.core.reviews import ai_usage, decide_review
+from app.schemas.review import AIUsageEntry, ReviewRequest, ReviewResponse
 from app.core.submissions import (candidate_response, hr_report, hr_submissions_query, hr_summary,
                                   own_submission, process_submission, reserve_submission)
 from app.models import Assessment, AssessmentStatus, AssessmentTask, Submission
@@ -121,3 +123,13 @@ def hr_submissions(user: Principal = Depends(require_hr), db: Session = Depends(
 @router.get("/hr/submissions/{submission_id}/report", tags=["HR"], response_model=HRSubmissionReport)
 def read_hr_report(submission_id: UUID, user: Principal = Depends(require_hr), db: Session = Depends(get_db)):
     return hr_report(db, user.id, submission_id)
+
+
+@router.post("/hr/submissions/{submission_id}/review", tags=["HR"], response_model=ReviewResponse)
+def review_submission(submission_id: UUID, data: ReviewRequest, user: Principal = Depends(require_hr), db: Session = Depends(get_db)):
+    return decide_review(db, user.id, submission_id, data)
+
+
+@router.get("/profile/ai-usage", tags=["Кандидат"], response_model=list[AIUsageEntry])
+def candidate_ai_usage(user: Principal = Depends(require_candidate), db: Session = Depends(get_db)):
+    return ai_usage(db, user.id)

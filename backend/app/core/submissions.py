@@ -22,6 +22,7 @@ from app.core.llm import (MODEL, LLMOutputError, analyze_prompt, create_client,
 from app.core.tasks import assessment_pack, candidate_tasks_query
 from app.models import Assessment, AssessmentTask, Evaluation, InteractionLog, Submission, SubmissionStatus
 from app.schemas.evaluation import EvaluationResponse
+from app.schemas.review import ReviewResponse
 from app.schemas.submission import (CandidateSubmissionResponse, HRSubmissionReport,
                                     HRSubmissionSummary, ReportLog, SubmissionCreate)
 
@@ -49,6 +50,8 @@ class LostClaim(Exception):
 
 
 def processing_status(submission: Submission) -> str:
+    if submission.evaluation is not None and submission.evaluation.review is not None:
+        return submission.evaluation.review.decision
     return (submission.processing or {}).get("state", "legacy" if submission.status == SubmissionStatus.SUBMITTED else "not_started")
 
 
@@ -252,7 +255,7 @@ def process_submission(db: Session, candidate_id: UUID, submission_id: UUID, cre
     with submission_lock(db, submission_id) as acquired:
         if not acquired:
             result = read_candidate_response(db, candidate_id, submission_id)
-            return result, 200 if result.processing_status == "pending_hr" else 202
+            return result, 200 if result.processing_status in ("pending_hr", "approved", "rejected") else 202
 
         submission = own_submission(db, candidate_id, submission_id)
         if submission.evaluation is not None:
@@ -354,7 +357,7 @@ def hr_report(db: Session, hr_id: UUID, submission_id: UUID) -> HRSubmissionRepo
     # Read state, evaluation and its journal in one statement so a concurrent
     # completion cannot produce a report mixing an old state and a new grade.
     query = hr_submissions_query(hr_id).where(Submission.id == submission_id).options(
-        joinedload(Submission.evaluation), joinedload(Submission.interaction_logs),
+        joinedload(Submission.evaluation).joinedload(Evaluation.review), joinedload(Submission.interaction_logs),
         joinedload(Submission.candidate), joinedload(Submission.assessment_task).joinedload(AssessmentTask.task))
     submission = db.execute(query).unique().scalar_one_or_none()
     if submission is None:
@@ -364,5 +367,6 @@ def hr_report(db: Session, hr_id: UUID, submission_id: UUID) -> HRSubmissionRepo
                               candidate_name=submission.candidate.full_name, task_title=submission.assessment_task.task.title,
                               rubric=state.get("rubric"), prompt_analysis=state.get("prompt_analysis"),
                               evaluation=EvaluationResponse.model_validate(submission.evaluation) if submission.evaluation else None,
+                              review=ReviewResponse.model_validate(submission.evaluation.review) if submission.evaluation and submission.evaluation.review else None,
                               interactions=[ReportLog(role=log.role, content=log.content, sequence_number=log.sequence_number,
                                                       metadata=log.metadata_json) for log in submission.interaction_logs])

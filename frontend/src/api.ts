@@ -1,6 +1,8 @@
 export type Role = "hr" | "candidate" | "admin";
 export type Mode = "mock" | "live";
-export type ProcessingStatus = "queued" | "running" | "failed" | "pending_hr" | "not_started" | "legacy";
+export type ProcessingStatus = "queued" | "running" | "failed" | "pending_hr" | "not_started" | "legacy" | "approved" | "rejected";
+export interface HRReview { id: string; evaluation_id: string; author_id: string; decision: "approved" | "rejected"; approved_text: string | null; created_at: string }
+export interface AIUsageEntry { id: string; task_title: string; recommendation: string; approved_at: string; mode: Mode | null }
 
 export interface Principal { id: string; role: Role; full_name: string }
 export interface Assessment { id: string; title: string; description: string | null; status: string }
@@ -56,6 +58,7 @@ export interface Evaluation {
   created_at: string;
 }
 export interface HRReport extends Submission {
+  review: HRReview | null;
   candidate_id: string;
   candidate_name: string;
   task_title: string;
@@ -181,6 +184,8 @@ export const api = {
   submission: async (auth: string, id: string, signal?: AbortSignal) => verifiedSubmission(await request<unknown>(`/submissions/${encodeURIComponent(id)}`, auth, { signal })),
   reports: (auth: string, signal?: AbortSignal) => requestList<HRSubmissionSummary>("/hr/submissions", auth, signal),
   report: (auth: string, id: string, signal?: AbortSignal) => request<HRReport>(`/hr/submissions/${encodeURIComponent(id)}/report`, auth, { signal }),
+  review: (auth: string, id: string, decision: HRReview["decision"], approved_text: string | null) => request<HRReview>(`/hr/submissions/${encodeURIComponent(id)}/review`, auth, { body: { decision, approved_text } }),
+  aiUsage: (auth: string, signal?: AbortSignal) => requestList<AIUsageEntry>("/profile/ai-usage", auth, signal),
 };
 
 export function errorMessage(error: unknown): string {

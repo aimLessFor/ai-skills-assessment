@@ -153,3 +153,73 @@ npm.cmd run dev
 ```powershell
 npm.cmd run build
 ```
+
+## Этап E. Решение HR и профиль «Использование ИИ»
+
+Останови сервер и из `backend` примени новую миграцию к своей учебной PostgreSQL.
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m alembic check
+$env:LLM_MODE = 'mock'
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Frontend запускается из `frontend` через `npm.cmd run dev`. Заверши задание кандидатом, затем в кабинете HR открой отчёт, проверь бриф, ответ и критерии и отредактируй рекомендацию. Нажми «Подтвердить» или «Отклонить». В профиле кандидата нажми «Обновить профиль». После подтверждения появится утверждённый текст, после отклонения запись отсутствует. Решение сохраняется при повторном входе и обновлении страницы.
+
+Через Swagger ответственный HR вызывает `POST /api/hr/submissions/{submission_id}/review`.
+
+```json
+{"decision":"approved","approved_text":"Проверять исходные данные перед ответом."}
+```
+
+Для отклонения используй `{"decision":"rejected"}`. Повтор идентичного решения возвращает сохранённую запись. Конфликт возвращает HTTP 409. Кандидат получает свои подтверждённые рекомендации через `GET /api/profile/ai-usage`.
+
+Тесты запускай из `backend` с `TEST_DATABASE_URL` отдельной учебной PostgreSQL, `$env:DATABASE_URL = $env:TEST_DATABASE_URL` и `$env:LLM_MODE = 'mock'` командой `.\.venv\Scripts\python.exe -m pytest -q`. Сборка из `frontend` — `npm.cmd run build`.
+
+## Этап F. Сквозной прогон приложения
+
+Открой отдельный PowerShell в корне проекта. Нужны установленные зависимости backend и запущенный Docker Desktop. Пример ниже создаёт отдельную PostgreSQL 16 с уникальным именем базы и портом 55440. Укажи в `SKILLAI_WORK_DB_NAME` фактическое имя своей рабочей базы, известное тебе из её настройки (если оно отличается от `skillai`, замени значение).
+
+```powershell
+$env:SKILLAI_WORK_DB_NAME = 'skillai'
+$env:POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
+docker run -d --name skillai-eval-pg16 -e POSTGRES_PASSWORD -e POSTGRES_DB=skillai_eval_demo -p 127.0.0.1:55440:5432 postgres:16-alpine
+$env:TEST_DATABASE_URL = "postgresql+psycopg://postgres:$($env:POSTGRES_PASSWORD)@127.0.0.1:55440/skillai_eval_demo"
+Remove-Item Env:POSTGRES_PASSWORD
+docker exec skillai-eval-pg16 pg_isready -d skillai_eval_demo
+.\backend\.venv\Scripts\python.exe evals/run_app.py --check-db
+```
+
+Если база ещё запускается, повтори `pg_isready` до сообщения об успешном подключении. Если контейнер с таким именем уже существует, используй его только при совпадении тестовой конфигурации либо выбери новое имя и свободный порт. Проверка выводит имя фактически подключённой базы и её версию без URL и пароля. Скрипту нужны явные переменные процесса, имя тестовой базы с префиксом `skillai_eval_` и отличающееся имя рабочей базы. Миграции применяются автоматически после проверки.
+
+Запусти из корня проекта.
+
+```powershell
+.\backend\.venv\Scripts\python.exe evals/run_app.py --mode mock --out evals/private/app-mock-01.jsonl
+.\backend\.venv\Scripts\python.exe evals/score.py --runs evals/private/app-mock-01.jsonl
+```
+
+Внешний backend и frontend запускать для этого прогона не требуется. Скрипт самостоятельно поднимает FastAPI через Uvicorn на свободном локальном порту, создаёт вымышленные аккаунты, сессии и назначения в проверенной БД, отправляет реальные HTTP-запросы и читает сохранённые результаты. В mock подменяется внешний ИИ. События, возвращённые его имитатором, отражаются в `calls` с `source: model` для формата неизменённого score.py, весь JSONL имеет `mode: mock`. Журнал backend сохраняет источник `mock`. Проценты показывают работу приложения на имитации, проверка качества реальной модели требует live.
+
+По умолчанию используются `evals/cases.json` и `evals/tasks.json`. Для повторного прогона укажи новое имя файла. В отдельном файле с окончанием `.errors.jsonl` будут статусы HTTP, безопасные коды ошибок и попытки вызова модели, включая повторы SDK. Результаты существующих прогонов не перезаписываются. Время измеряется от отправки до получения сохранённого результата или ошибки, включая ожидание; по умолчанию предел ожидания 15 секунд в mock и 600 секунд в live. У каждого кейса отдельный кандидат и назначение, поэтому поздняя обработка предыдущего запроса не попадёт в следующий кейс.
+
+```powershell
+.\backend\.venv\Scripts\python.exe evals/run_app.py --mode mock --out evals/private/app-mock-02.jsonl --plan evals/cases.json --tasks evals/tasks.json
+.\backend\.venv\Scripts\python.exe evals/score.py --runs evals/private/app-mock-01.jsonl evals/private/app-mock-02.jsonl
+```
+
+Для live владелец отдельно задаёт в процессе `GIGACHAT_CREDENTIALS` и остальные настройки из `.env.example` с проверкой TLS, затем явно выбирает `--mode live`. Скрипт не загружает `.env`. Этот режим выполняет реальные запросы провайдеру и может расходовать лимит. При сбое сохраняется наблюдаемый результат без перехода в mock.
+
+Проверки миграций и тесты backend на той же выделенной тестовой базе.
+
+```powershell
+$env:DATABASE_URL = $env:TEST_DATABASE_URL
+$env:LLM_MODE = 'mock'
+Push-Location backend
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m alembic check
+.\.venv\Scripts\python.exe -m pytest -q
+Pop-Location
+.\backend\.venv\Scripts\python.exe -m unittest discover -s evals -q
+```

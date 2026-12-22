@@ -121,12 +121,31 @@ const timingLabels: Record<string, string> = { generation_ms: "Генераци�
 const roleLabels: Record<string, string> = { user: "Промпт кандидата", assistant: "Ответ исполнителя", tool_call: "Запрос инструмента", processing_error: "Ошибка обработки" };
 const numberFormat = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 
-function ReportDetail({ report }: { report: HRReport }) {
+function ReviewEditor({ auth, report, onSaved }: { auth: string; report: HRReport; onSaved: () => void }) {
+  const recommendations = report.evaluation?.recommendations;
+  const [text, setText] = useState(() => [recommendations?.summary, ...(recommendations?.draft || []).map(item => `${item.criterion}. ${item.suggestion}`)].filter(Boolean).join("\n"));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const lock = useRef(false);
+  async function decide(decision: "approved" | "rejected") {
+    if (lock.current || (decision === "approved" && !text.trim())) return;
+    lock.current = true; setBusy(true); setError(undefined);
+    try { await api.review(auth, report.id, decision, decision === "approved" ? text : null); onSaved(); }
+    catch (issue) { setError(errorMessage(issue)); }
+    finally { lock.current = false; setBusy(false); }
+  }
+  if (report.review) return <div><h4>Решение HR</h4><ProcessingLabel status={report.review.decision} /><p className="muted">{new Date(report.review.created_at).toLocaleString("ru-RU")}</p>{report.review.approved_text && <TextBlock>{report.review.approved_text}</TextBlock>}</div>;
+  if (!report.evaluation || report.processing_status !== "pending_hr") return <p className="muted">Решение доступно после завершения оценки.</p>;
+  return <div className="review-editor"><h4>Решение HR</h4><div className="field"><label htmlFor="review-text">Редактируемая рекомендация для профиля</label><textarea id="review-text" rows={6} value={text} onChange={event => setText(event.target.value)} disabled={busy} /></div><p className="muted">Подтверждение сохраняет рекомендацию в профиль. Уберите эталон и внутренние сведения. Решение о найме не принимается.</p>{error && <Notice kind="error">{error}</Notice>}<div className="action-row"><button className="button primary" type="button" disabled={busy || !text.trim()} onClick={() => decide("approved")}>Подтвердить</button><button className="button remove" type="button" disabled={busy} onClick={() => decide("rejected")}>Отклонить</button></div>{busy && <p role="status">Сохраняем решение…</p>}</div>;
+}
+
+function ReportDetail({ report, auth, onSaved }: { report: HRReport; auth: string; onSaved: () => void }) {
   const evaluation = report.evaluation;
   const rubric = report.rubric;
   return <article className="report-detail" aria-label="Подробный отчёт">
     <div className="report-heading"><div><h3>{report.task_title}</h3><p className="muted">{report.candidate_name}</p></div><div className="report-status"><ProcessingLabel status={report.processing_status} /><ModeBadge mode={report.mode} /></div></div>
     {report.error && <Notice kind="error">{report.error.message}</Notice>}
+    <h4>Исходный бриф</h4>{rubric ? <TextBlock>{rubric.brief}</TextBlock> : <p className="muted">Бриф не сохранён.</p>}
     <h4>Промпт кандидата</h4>{report.prompt !== null ? <TextBlock>{report.prompt}</TextBlock> : <p className="muted">Промпт не сохранён.</p>}
     <h4>Ответ исполнителя</h4>{report.answer !== null ? <TextBlock>{report.answer}</TextBlock> : <p className="muted">Ответ пока не сохранён.</p>}
     <h4>Разбор структуры промпта</h4>
@@ -143,6 +162,7 @@ function ReportDetail({ report }: { report: HRReport }) {
       {evaluation.recommendations.draft?.length ? <ul className="recommendations">{evaluation.recommendations.draft.map(item => <li key={item.criterion_id}><strong>{item.criterion}</strong><p>{item.suggestion}</p><p className="muted">{item.reason}</p></li>)}</ul> : <p className="muted">Дополнительных пунктов в черновике нет.</p>}
     </> : <p className="muted">Оценка ещё не сохранена.</p>}
     {rubric && <><h4>Утверждённый ориентир · {rubric.version}</h4><TextBlock>{rubric.reference}</TextBlock></>}
+    <ReviewEditor key={report.id} auth={auth} report={report} onSaved={onSaved} />
     {Object.keys(report.timings_ms).length > 0 && <><h4>Время обработки</h4><dl className="timings">{Object.entries(report.timings_ms).map(([key, value]) => <div key={key}><dt>{timingLabels[key] || key}</dt><dd>{numberFormat.format(value)} мс</dd></div>)}</dl></>}
     <details className="journal"><summary>Журнал взаимодействий ({report.interactions.length})</summary>{report.interactions.length ? report.interactions.map(entry => <div className="journal-entry" key={entry.sequence_number}><strong>{entry.sequence_number}. {roleLabels[entry.role] || entry.role}</strong>{entry.role === "tool_call" && <p className="muted">{entry.metadata?.source === "mock" ? "Имитация" : entry.metadata?.source === "model" ? "Вызов модели" : "Источник не указан"}</p>}<TextBlock>{entry.content}</TextBlock></div>) : <p className="muted">Журнал пуст.</p>}</details>
   </article>;
@@ -163,7 +183,7 @@ function Reports({ auth }: { auth: string }) {
       {reports.state.status === "loading" ? <p role="status">Загрузка сдач…</p> : reports.state.status === "error" ? <LoadError message={reports.state.message} retry={reports.reload} /> :
         !available.length ? <p className="muted">Сдач пока нет. Обновите список после отправки задания кандидатом.</p> : <>
           <div className="field"><label htmlFor="report-select">Сдача кандидата</label><select id="report-select" value={selected} onChange={event => setChosen(event.target.value)}>{available.map(item => <option key={item.id} value={item.id}>{item.candidate_name} — {item.task_title} · {statusLabels[item.processing_status]}</option>)}</select></div>
-          {detail.state.status === "error" ? <LoadError message={detail.state.message} retry={detail.reload} /> : detail.state.status === "ready" && detail.state.data?.id === selected ? <ReportDetail report={detail.state.data} /> : <p role="status">Загрузка отчёта…</p>}
+          {detail.state.status === "error" ? <LoadError message={detail.state.message} retry={detail.reload} /> : detail.state.status === "ready" && detail.state.data?.id === selected ? <ReportDetail report={detail.state.data} auth={auth} onSaved={() => { reports.reload(); detail.reload(); }} /> : <p role="status">Загрузка отчёта…</p>}
         </>}
     </div>
   </section>;

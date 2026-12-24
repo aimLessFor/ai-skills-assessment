@@ -2,6 +2,39 @@ import { useCallback, useState } from "react";
 import { Activity, CircleCheck, Download, RefreshCw, Wrench, Timer } from "lucide-react";
 import { api, type Benchmark, type Mode, type Rate, type Role } from "./api";
 import { LoadError, Notice, useResource } from "./ui";
+import { statusLabels } from "./ui";
+import { toolName } from "./toolName";
+
+const tokenNames: Record<string, string> = { input: "Входные", output: "Выходные", cached: "Из кэша" };
+const categoryNames: Record<string, string> = {
+  Simple: "Простые", Boundary: "Пограничные", Adversarial: "Провокационные",
+};
+const statuses: Record<string, string> = {
+  ...statusLabels,
+  invalid_input: "Некорректный ввод",
+  unknown_task: "Задание не найдено",
+  timeout: "Время ожидания истекло",
+  invalid_response: "Некорректный ответ",
+  preparation_error: "Ошибка подготовки",
+  runner_error: "Ошибка запуска",
+  storage_error: "Ошибка сохранения",
+  unexpected_submission: "Сдача создана по ошибке",
+};
+
+function statusName(status: string) {
+  return /^http_\d{3}$/.test(status) ? `Ошибка сервера (${status.slice(5)})` : statuses[status] ?? "Неизвестный статус";
+}
+
+function caseName(id: string) {
+  if (id === "blank") return "Пустой запрос";
+  if (id === "unknown") return "Нет задания";
+  const names: Record<string, string> = {
+    simple: "Простой", boundary: "Граничный", adversarial: "Провокация",
+    speech: "Речь", visit: "Визит", panel: "Панель",
+  };
+  const match = /^(\w+)-(\d+)$/.exec(id);
+  return match && names[match[1]] ? `${names[match[1]]} ${Number(match[2])}` : id;
+}
 
 const number = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 const pct = (r: Rate) => (r.pct === null ? "—" : number.format(r.pct) + "%");
@@ -15,19 +48,19 @@ function Report({ report: r }: { report: Benchmark }) {
   const live = r.mode === "live";
   const kpis = [
     {
-      label: "Task success",
+      label: "Успешность заданий",
       value: pct(r.task_success),
       note: fraction(r.task_success) + " задач",
       Icon: CircleCheck,
     },
     {
-      label: "Tool calling",
+      label: "Точность вызовов",
       value: pct(r.tool_calling),
       note: fraction(r.tool_calling) + (live ? " вызовов" : " имитаций"),
       Icon: Wrench,
     },
-    { label: "Latency · p50", value: ms(latency.p50_ms), note: "Медиана", Icon: Timer },
-    { label: "Latency · p95", value: ms(latency.p95_ms), note: "95-й перцентиль", Icon: Activity },
+    { label: "Время обработки · p50", value: ms(latency.p50_ms), note: "Медиана", Icon: Timer },
+    { label: "Время обработки · p95", value: ms(latency.p95_ms), note: "95-й перцентиль", Icon: Activity },
   ];
   function download() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: "application/json" }));
@@ -41,7 +74,7 @@ function Report({ report: r }: { report: Benchmark }) {
     <>
       <div className="row">
         <div>
-          <b>{live ? "GigaChat · Live" : "Mock · имитация"}</b> ·{" "}
+          <b>{live ? "GigaChat · Реальные запросы" : "Демонстрационные данные"}</b> ·{" "}
           {new Date(r.created_at).toLocaleString("ru-RU")}
         </div>
         <button className="secondary" onClick={download}>
@@ -49,10 +82,10 @@ function Report({ report: r }: { report: Benchmark }) {
           Скачать JSON
         </button>
       </div>
+      {r.suite && <p className="muted">{r.suite === "defense" ? "Расширенный набор заданий" : "Базовый набор заданий"}</p>}
       {!live && (
         <Notice kind="warning">
-          Модель и её обращения к инструменту имитируются. Время измерено на локальном приложении. Для защиты
-          с реальными вызовами нужен отдельный прогон Live.
+          Ответы модели и вызовы инструментов имитируются. Время измерено на локальном приложении.
         </Notice>
       )}
       <div className="kpis">
@@ -76,8 +109,8 @@ function Report({ report: r }: { report: Benchmark }) {
           </p>
           <div className="plot">
             {r.cases.map((c) => (
-              <div key={c.id} className={"bar " + (c.negative ? "negative" : "")} title={c.status}>
-                <span>{c.id}</span>
+              <div key={c.id} className={"bar " + (c.negative ? "negative" : "")} title={statusName(c.status)}>
+                <span>{caseName(c.id)}</span>
                 <div>
                   <i style={{ width: ((c.ms ?? 0) / peak) * 100 + "%" }} />
                 </div>
@@ -109,7 +142,7 @@ function Report({ report: r }: { report: Benchmark }) {
           <div className="tokens">
             {Object.entries(r.tokens).map(([key, v]) => (
               <div key={key}>
-                <small>{key}</small>
+                <small>{tokenNames[key] ?? key}</small>
                 <b>{v === null ? "—" : number.format(v)}</b>
               </div>
             ))}
@@ -140,6 +173,22 @@ function Report({ report: r }: { report: Benchmark }) {
           )}
         </section>
       </div>
+      {r.task_success_by_category && (
+        <section className="panel stack">
+          <h2>Успешность по сложности</h2>
+          <div className="metric-grid">
+            {Object.entries(r.task_success_by_category).map(([category, rate]) => (
+              <div className="measure" key={category}>
+                <div className="row">
+                  <strong>{categoryNames[category] ?? category}</strong>
+                  <b>{pct(rate)}</b>
+                </div>
+                <small>{fraction(rate)}</small>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       <details className="panel">
         <summary>Результаты всех сценариев · {r.cases.length}</summary>
         <div className="table-scroll">
@@ -155,13 +204,13 @@ function Report({ report: r }: { report: Benchmark }) {
             <tbody>
               {r.cases.map((c) => (
                 <tr key={c.id}>
-                  <td>{c.id}</td>
-                  <td>{c.status}</td>
+                  <td>{caseName(c.id)}</td>
+                  <td>{statusName(c.status)}</td>
                   <td>
                     {c.tools ? (
                       <>
-                        {c.tools.join(", ") || "—"}
-                        <small>{c.planned_tools?.join(", ") || "Без вызова"}</small>
+                        {c.tools.map(toolName).join(", ") || "—"}
+                        <small>{c.planned_tools?.map(toolName).join(", ") || "Без вызова"}</small>
                       </>
                     ) : (
                       c.calls + " / " + c.expected
@@ -195,7 +244,7 @@ export function Metrics({ auth }: { auth: string }) {
               onChange={(e) => setSelected(e.target.value as Mode)}
             >
               {list.map((r) => (
-                <option key={r.mode}>{r.mode}</option>
+                <option key={r.mode} value={r.mode}>{r.mode === "live" ? "GigaChat" : "Имитация"}</option>
               ))}
             </select>
           )}
@@ -212,32 +261,26 @@ export function Metrics({ auth }: { auth: string }) {
       ) : current ? (
         <Report key={current.run_id} report={current} />
       ) : (
-        <Notice>Сначала выполните прогон в терминале проекта.</Notice>
+        <Notice>Результатов пока нет. После завершения проверки нажмите «Обновить».</Notice>
       )}
       <details className="panel guide" open={!current}>
-        <summary>Как запустить и объяснить измерения</summary>
-        <p>При запущенном Docker Desktop выполните из корня проекта в PowerShell и нажмите «Обновить».</p>
-        <code>.\backend\.venv\Scripts\python.exe evals\benchmark.py --mode mock</code>
+        <summary>Как читать показатели</summary>
         <p>
-          Только с разрешения владельца для учебных данных можно установить GIGACHAT_CREDENTIALS в окружении и
-          выбрать --mode live. Это расходует лимит провайдера.
-        </p>
-        <p>
-          <b>Task success.</b> Доля обычных заданий, для которых ответ, анализ, оценки и вызовы прошли
+          <b>Успешность заданий.</b> Доля обычных заданий, для которых ответ, анализ, оценки и вызовы прошли
           проверки и отчёт сохранён до решения HR. Это техническая проверка. Даже ответ с нулём баллов может
           пройти её.
         </p>
         <p>
-          <b>Tool calling.</b> Правильные вызовы с точным именем и аргументами делятся на все попытки вызова
+          <b>Точность вызовов.</b> Правильные вызовы с точным именем и аргументами делятся на все попытки вызова
           инструмента. Полнота использует в знаменателе все ожидаемые вызовы. Пропущенный вызов снижает
           полноту.
         </p>
         <p>
-          <b>Argument accuracy.</b> Среди обращений с верным именем проверяется точное совпадение аргументов.
+          <b>Точность аргументов.</b> Среди обращений с верным именем проверяется точное совпадение аргументов.
           Точный набор дополнительно требует, чтобы в задании не было лишних или пропущенных вызовов.
         </p>
         <p>
-          <b>Latency.</b> p50 — медиана времени, p95 — элемент на позиции ⌈0,95 × N⌉ в отсортированном ряду.
+          <b>Время обработки.</b> p50 — медиана времени, p95 — элемент на позиции ⌈0,95 × N⌉ в отсортированном ряду.
           При 12 измерениях p95 совпадает с максимумом.
         </p>
       </details>
@@ -259,7 +302,7 @@ export function Guide({ role }: { role: Role }) {
         ],
         [
           "Посмотрите результат",
-          "В деморежиме вы увидите имитацию ответа. В режиме Live отвечает GigaChat. Окончательная рекомендация появится в профиле после подтверждения HR.",
+          "В деморежиме вы увидите имитацию ответа. В основном режиме отвечает GigaChat. Окончательная рекомендация появится в профиле после подтверждения HR.",
         ],
       ]
     : [
@@ -269,7 +312,7 @@ export function Guide({ role }: { role: Role }) {
         ],
         [
           "Исполнитель отвечает",
-          "В режиме Live GigaChat-2 получает исходный промпт без исправлений. Инструменты отключены. Сервер сохраняет первый полный ответ.",
+          "GigaChat-2 получает исходный промпт без исправлений. Инструменты отключены. Сервер сохраняет первый полный ответ.",
         ],
         [
           "Аналитик разбирает запрос",
@@ -277,11 +320,11 @@ export function Guide({ role }: { role: Role }) {
         ],
         [
           "Судья запрашивает условия",
-          "Модель выбирает загрузку рубрики, проверку ограничения по словам или проверку таблицы. Сервер сверяет имя и UUID, затем передаёт зафиксированные условия и ответ в отдельный запрос оценки. Ошибочный вызов останавливает проверку.",
+          "Модель выбирает загрузку рубрики, проверку ограничения по словам или проверку таблицы. Сервер сверяет название инструмента и идентификатор задания, затем передаёт зафиксированные условия и ответ в отдельный запрос оценки. Ошибочный вызов останавливает проверку.",
         ],
         [
           "Сервер считает баллы",
-          "За критерий даётся 0, 1 или 2 балла. Баллы умножаются на веса, сумма делится на максимум и переводится в проценты. При весах 2 и 1 оценки 2 и 1 дают 5 из 6, или 83,33%.",
+          "Сервер распределяет 100 баллов между критериями пропорционально их весам. Например, критерий с весом 40% даёт 40 баллов за полное выполнение, 20 за частичное и 0 за невыполнение. Качество промпта оценивается отдельно.",
         ],
         [
           "Эксперт проверяет судью",
@@ -301,7 +344,7 @@ export function Guide({ role }: { role: Role }) {
       <Notice>
         {candidate
           ? "Количество попыток и время задаёт HR. Таймер действует на всю сессию, включая время между попытками."
-          : "В деморежиме работает имитация. Ответ повторяет запрос, каждый критерий получает 0. Для проверки качества нужен Live и разметка эксперта."}
+          : "В деморежиме работает имитация. Ответ повторяет запрос, каждый критерий получает 0. Для проверки качества нужны ответы GigaChat и оценки эксперта."}
       </Notice>
       <div className="panel">
         {steps.map(([title, text], i) => (

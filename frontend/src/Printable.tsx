@@ -2,11 +2,13 @@ import { createPortal } from "react-dom";
 import { Printer } from "lucide-react";
 import type { HRReport } from "./api";
 import { statusLabels } from "./ui";
+import { Completion, ReportScore, totalWeight, weightedPoints, weightPercent } from "./ReportScore";
 
 export function Printable({ report: r }: { report: HRReport }) {
   const e = r.evaluation;
   if (!e) return null;
   const q = r.prompt_analysis?.quality;
+  const sum = totalWeight(r.rubric?.criteria ?? []);
   const labels: Record<string, string> = {
     goal: "Цель",
     facts: "Исходные данные",
@@ -43,21 +45,14 @@ export function Printable({ report: r }: { report: HRReport }) {
           </p>
           <p className="stamp">
             {r.mode === "live"
-              ? "GigaChat · " + (e.model_name || "Live")
+              ? (e.model_name || "GigaChat")
               : r.mode === "mock"
                 ? "Имитация ИИ · Учебные баллы не характеризуют навыки"
                 : "Режим не установлен"}{" "}
             · Рубрика {e.rubric_version}
           </p>
           <section className="print-scores">
-            <div>
-              Промпт <b>{q ? q.percent + "%" : "Нет замера"}</b>
-              {q && q.raw + " из " + q.maximum}
-            </div>
-            <div>
-              Ответ <b>{e.total_score}%</b>
-              {e.scores.raw_score ?? "—"} из {e.scores.max_score ?? "—"}
-            </div>
+            <ReportScore report={r} />
           </section>
           <h2>Задание</h2>
           <p>{r.rubric?.brief}</p>
@@ -71,7 +66,7 @@ export function Printable({ report: r }: { report: HRReport }) {
               {Object.entries(q.items).map(([k, v]) => (
                 <div key={k} className="print-line">
                   <b>
-                    {labels[k] || k} · {v.score}/2
+                    {labels[k] || k} · {v.score * 50}%
                   </b>{" "}
                   {v.reason}
                 </div>
@@ -85,7 +80,8 @@ export function Printable({ report: r }: { report: HRReport }) {
                 {i + 1}. {c.text}
               </b>
               <p>
-                Балл {e.scores.items?.[c.id] ?? "—"}/2 · Вес {c.weight}
+                <Completion score={e.scores.items?.[c.id]} /> · Вес {weightPercent(c.weight, sum)} · Набрано{" "}
+                {weightedPoints(e.scores.items?.[c.id], c.weight, sum)}
               </p>
               <p>{e.evidence.criteria?.[c.id]}</p>
             </div>

@@ -1,4 +1,4 @@
-"""Read-only views for the HR workspace. Never run the model from a report."""
+"""HR task library and read-only skills reports."""
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,14 +10,39 @@ from app.core.database import get_db
 from app.core.submissions import hr_submissions_query, processing_status
 from app.core.tasks import published_response, superseded_assignment
 from app.models import Assessment, AssessmentTask, Evaluation, Submission
+from app.models.user import Activity
 
 router = APIRouter(prefix="/api/hr", tags=["HR"])
+
+# One permanent event per removed template. The assignment remains available in its session.
+LIBRARY_REMOVED = "library_removed"
+
+
+def removed_from_library(hr_id: UUID):
+    return select(Activity.id).where(
+        Activity.actor_id == hr_id, Activity.event == LIBRARY_REMOVED,
+        Activity.target_id == AssessmentTask.id,
+    ).correlate(AssessmentTask).exists()
+
+
+@router.delete("/library/{assessment_task_id}")
+def remove_template(assessment_task_id: UUID, user: Principal = Depends(require_hr),
+                    db: Session = Depends(get_db)):
+    # Serialize retries on this assignment before checking the event log.
+    owned = (select(AssessmentTask.id).join(Assessment)
+             .where(AssessmentTask.id == assessment_task_id, Assessment.created_by == user.id))
+    if db.scalar(owned.with_for_update(of=AssessmentTask)) is None:
+        raise HTTPException(404, "Задание не найдено")
+    if db.scalar(owned.where(~removed_from_library(user.id))) is not None:
+        db.add(Activity(actor_id=user.id, event=LIBRARY_REMOVED, target_id=assessment_task_id))
+    db.commit()
+    return {"removed": True}
 
 
 @router.get("/library")
 def library(user: Principal = Depends(require_hr), db: Session = Depends(get_db)):
     query = (select(AssessmentTask, Assessment.title).join(Assessment)
-             .where(Assessment.created_by == user.id, ~superseded_assignment())
+             .where(Assessment.created_by == user.id, ~superseded_assignment(), ~removed_from_library(user.id))
              .options(joinedload(AssessmentTask.task))
              .order_by(Assessment.title, AssessmentTask.position.desc(), AssessmentTask.id))
     items, skipped = [], 0

@@ -3,6 +3,7 @@ from uuid import UUID, uuid4
 
 from app.accounts import Account, create_account
 from app.models import Assessment, AssessmentInvitation, User, UserRole
+from app.models.user import Activity
 from sqlalchemy import select
 from test_accounts import account
 from test_stage_b import demo, publish, stage_b_engine
@@ -50,6 +51,38 @@ def test_timed_revisions_and_review(demo):
     assert c.post(path,auth=hr).status_code == 200
     assert c.get("/api/tasks/"+task,auth=actor).status_code == 404
     assert next(g for g in c.get("/api/hr/analytics",auth=hr).json() if g["id"]==sid)["archived"]
+
+
+def test_remove_session(demo):
+    c, hr, candidate = demo["client"], demo["hr"], demo["candidate"]
+    sid, task = setup_session(demo)
+    path = "/api/hr/assessments/" + sid
+    other = account()
+    with demo["db"]() as db:
+        create_account(db, Account(**other), UserRole.HR)
+    assert c.delete(path, auth=candidate).status_code == 403
+    assert c.delete(path, auth=(other["email"], other["password"])).status_code == 404
+    submission = c.post("/api/submissions", auth=candidate,
+                        json=dict(assessment_task_id=task, prompt="Подготовь письмо")).json()
+    for _ in range(2):
+        assert c.delete(path, auth=hr).json() == {"removed": True}
+    for url in ("/api/hr/assessments", "/api/hr/analytics"):
+        assert sid not in {g["id"] for g in c.get(url, auth=hr).json()}
+    assert c.get("/api/tasks/" + task, auth=candidate).status_code == 404
+    assert c.post(path + "/close", auth=hr).status_code == 404
+    assert c.get("/api/hr/submissions/" + submission["id"] + "/report", auth=hr).json()["evaluation"]
+    with demo["db"]() as db:
+        assert db.scalars(select(Activity).where(Activity.target_id == UUID(sid),
+                                                 Activity.event == "session_removed")).one()
+
+
+def test_remove_archived_session(demo):
+    c, hr = demo["client"], demo["hr"]
+    sid, _ = setup_session(demo)
+    path = "/api/hr/assessments/" + sid
+    assert c.post(path + "/close", auth=hr).status_code == 200
+    assert c.delete(path, auth=hr).status_code == 200
+    assert sid not in {g["id"] for g in c.get("/api/hr/analytics", auth=hr).json()}
 
 
 def test_expiration(demo):

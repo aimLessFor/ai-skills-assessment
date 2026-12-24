@@ -1,8 +1,10 @@
 import { Printable } from "./Printable";
+import { toolName } from "./toolName";
+import { Completion, ReportScore, totalWeight, weightedPoints, weightPercent } from "./ReportScore";
 import { Compare } from "./Compare";
 import { Library } from "./Library";
 import { ReportExport, Skills } from "./Skills";
-import { BookOpen, Sparkles, Plus, ArrowRight, RefreshCw, Trash2 } from "lucide-react";
+import { BookOpen, Sparkles, Plus, ArrowRight, RefreshCw, Trash2, ClipboardList, MessageSquareText } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   api,
@@ -276,7 +278,7 @@ function TaskEditor({
                 <span className="muted">
                   {weightSum === null
                     ? "Проверьте веса"
-                    : `Сумма весов ${weightSum} · Максимум ${weightSum * 2}`}
+                    : "Веса распределяют 100 баллов между критериями"}
                 </span>
               </div>
               <button
@@ -294,7 +296,7 @@ function TaskEditor({
                   <i
                     key={r.key}
                     title={
-                      "Критерий " + (i + 1) + " · " + Math.round((Number(r.weight) * 100) / weightSum) + "%"
+                      "Критерий " + (i + 1) + " · " + weightPercent(Number(r.weight), weightSum)
                     }
                     style={{
                       flexGrow: Number(r.weight),
@@ -311,10 +313,7 @@ function TaskEditor({
                     Критерий {index + 1}{" "}
                     {weightSum && (
                       <span className="fraction">
-                        {((100 * Number(row.weight)) / weightSum).toLocaleString("ru-RU", {
-                          maximumFractionDigits: 1,
-                        })}
-                        %
+                        {weightPercent(Number(row.weight), weightSum)}
                       </span>
                     )}
                   </label>
@@ -406,6 +405,22 @@ const featureLabels: Record<PromptFeatureKey, string> = {
   constraints: "Ограничения",
   format: "Формат",
 };
+function ToolRequest({ content }: { content: string }) {
+  let label = "Не удалось разобрать запрос";
+  try {
+    const request = JSON.parse(content);
+    label = toolName(request?.name);
+  } catch {
+    // Keep malformed requests available for inspection.
+  }
+  return (
+    <details>
+      <summary>{label} · Технические подробности</summary>
+      <code>{content}</code>
+    </details>
+  );
+}
+
 const timingLabels: Record<string, string> = {
   generation_ms: "Генерация ответа",
   prompt_analysis_ms: "Разбор промпта",
@@ -528,7 +543,7 @@ function AgentTrace({ report }: { report: HRReport }) {
       <div className="row">
         <h3>Как прошла проверка</h3>
         <span className="tag">
-          {report.mode === "mock" ? "Имитация" : report.mode === "live" ? "Live" : "Без режима"}
+          {report.mode === "mock" ? "Имитация" : report.mode === "live" ? "GigaChat" : "Без режима"}
         </span>
       </div>
       <div className="trace-steps">
@@ -559,7 +574,7 @@ function AgentTrace({ report }: { report: HRReport }) {
                       : "Источник не указан"}{" "}
                   · попытка {String(item.metadata?.attempt ?? "—")}
                 </small>
-                <code>{item.content}</code>
+                <ToolRequest content={item.content} />
               </div>
             ))
           )}
@@ -575,10 +590,65 @@ function AgentTrace({ report }: { report: HRReport }) {
                   : "Получена утверждённая рубрика"}
             </p>
           )}
-          {report.rubric && <small>Ожидаемый task_id · {report.rubric.task_id}</small>}
+          {report.rubric && <small>Идентификатор текущего задания · {report.rubric.task_id}</small>}
         </div>
       )}
     </section>
+  );
+}
+
+function RemoveReport({ auth, report, onRemoved }: { auth: string; report: HRReport; onRemoved: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (["queued", "running", "not_started"].includes(report.processing_status)) return null;
+
+  async function remove() {
+    if (busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      await api.removeReport(auth, report.id);
+      dialog.current?.close();
+      onRemoved();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button className="button remove" type="button" onClick={() => {
+        setError("");
+        dialog.current?.showModal();
+      }}>
+        <Trash2 /> Удалить отчёт
+      </button>
+      <dialog className="library" ref={dialog} aria-labelledby="remove-report-title"
+        onCancel={(event) => { if (busy) event.preventDefault(); }}>
+        <div className="stack">
+          <h3 id="remove-report-title">Удалить отчёт?</h3>
+          <p>{report.candidate_name} · {report.task_title} · Попытка {report.step}</p>
+          <Notice kind="warning">
+            Отчёт исчезнет из списка, сравнения работ и экспертной проверки. Сдача кандидата,
+            статистика сессии и утверждённые рекомендации сохранятся. Отменить удаление нельзя.
+          </Notice>
+          {report.processing_status === "pending_hr" && <p>Принять решение по этому отчёту уже не получится.</p>}
+          {report.processing_status === "failed" && <p>После повторной обработки появится новый отчёт.</p>}
+          {error && <Notice kind="error">{error}</Notice>}
+          <div className="row">
+            <button type="button" className="secondary" disabled={busy} onClick={() => dialog.current?.close()}>
+              Отмена
+            </button>
+            <button type="button" className="remove" disabled={busy} onClick={remove}>
+              {busy ? "Удаление…" : "Подтвердить удаление"}
+            </button>
+          </div>
+        </div>
+      </dialog>
+    </>
   );
 }
 
@@ -586,6 +656,7 @@ function ReportDetail({
   report,
   auth,
   onSaved,
+  onRemoved,
   options,
   open,
 }: {
@@ -594,10 +665,12 @@ function ReportDetail({
   report: HRReport;
   auth: string;
   onSaved: () => void;
+  onRemoved: () => void;
 }) {
   const evaluation = report.evaluation;
   const rubric = report.rubric;
   const quality = report.prompt_analysis?.quality;
+  const sum = totalWeight(rubric?.criteria ?? []);
   const axes: Record<string, string> = {
     goal: "Цель",
     facts: "Исходные данные",
@@ -618,6 +691,7 @@ function ReportDetail({
           <ModeBadge mode={report.mode} />
           <ReportExport report={report} />
           {evaluation && <Printable report={report} />}
+          <RemoveReport key={report.id} auth={auth} report={report} onRemoved={onRemoved} />
         </div>
       </div>
       {report.error && <Notice kind="error">{report.error.message}</Notice>}
@@ -628,48 +702,39 @@ function ReportDetail({
               Имитация. Нулевые баллы здесь заданы для теста и не характеризуют навыки.
             </Notice>
           )}
-          <div className="pair">
-            <div>
-              <small>Промпт</small>
-              <b>{quality ? quality.percent + " / 100" : "Нет замера"}</b>
-              <small>{quality ? quality.raw + " из 8 · четыре аспекта" : "Без повторного оценивания"}</small>
-            </div>
-            <div>
-              <small>Ответ модели</small>
-              <b>{numberFormat.format(evaluation.total_score)} / 100</b>
-              <small>По весам критериев HR</small>
-            </div>
+          <div className="pair report-score">
+            <ReportScore report={report} />
           </div>
         </>
       )}
       {evaluation && report.mode && <Skills key={report.id} auth={auth} report={report} open={open} />}
       <Compare key={"compare" + report.id} auth={auth} report={report} options={options} />
       <AgentTrace key={report.id} report={report} />
-      <h4>Исходный бриф</h4>
-      {rubric ? <TextBlock>{rubric.brief}</TextBlock> : <p className="muted">Бриф не сохранён.</p>}
-      <h4>Промпт кандидата</h4>
-      {report.prompt !== null ? (
-        <TextBlock>{report.prompt}</TextBlock>
-      ) : (
-        <p className="muted">Промпт не сохранён.</p>
-      )}
-      <h4>Ответ исполнителя</h4>
-      {report.answer !== null ? (
-        <TextBlock>{report.answer}</TextBlock>
-      ) : (
-        <p className="muted">Ответ пока не сохранён.</p>
-      )}
+      <div className="report-materials">
+        {[
+          { key: "brief", title: "Исходный бриф", Icon: ClipboardList, text: rubric?.brief, empty: "Бриф не сохранён." },
+          { key: "prompt", title: "Промпт кандидата", Icon: MessageSquareText, text: report.prompt, empty: "Промпт не сохранён." },
+          { key: "answer", title: "Ответ исполнителя", Icon: Sparkles, text: report.answer, empty: "Ответ пока не сохранён." },
+        ].map(({ key, title, Icon, text, empty }) => (
+          <section key={key} className={`report-material material-${key}`} aria-labelledby={`material-${key}`}>
+            <h4 id={`material-${key}`}>
+              <Icon size={20} aria-hidden="true" />
+              {title}
+            </h4>
+            {text ? <TextBlock>{text}</TextBlock> : <p className="muted">{empty}</p>}
+          </section>
+        ))}
+      </div>
       {quality && (
         <>
           <h4>Качество промпта</h4>
           <p className="muted">
-            0 — существенный пропуск, 1 — частично, 2 — достаточно для задачи. Каждая оценка даёт до 25
-            пунктов. Балл ответа считается отдельно.
+            Четыре аспекта имеют одинаковый вес. Эта оценка не входит в итог за задание.
           </p>
           {Object.entries(quality.items).map(([key, v]) => (
             <div className="analysis-row" key={key}>
               <strong>
-                {axes[key]} · {v.score}/2
+                {axes[key]} · {v.score * 50}%
               </strong>
               <p>{v.reason}</p>
             </div>
@@ -695,33 +760,30 @@ function ReportDetail({
       ) : (
         <p className="muted">Разбор пока отсутствует.</p>
       )}
-      <h4>Оценка ответа</h4>
+      <h4>Как рассчитан итог за задание</h4>
       {report.mode === "mock" && (
         <Notice kind="warning">Имитация всегда ставит 0. Этот балл не отражает навыки кандидата.</Notice>
       )}
       {evaluation ? (
         <>
-          <div className="score-line">
-            <strong className="score-value">{numberFormat.format(evaluation.total_score)} / 100</strong>
-            <span>
-              {typeof evaluation.scores.raw_score === "number" &&
-              typeof evaluation.scores.max_score === "number"
-                ? `${numberFormat.format(evaluation.scores.raw_score)} из ${numberFormat.format(evaluation.scores.max_score)} баллов`
-                : "Сырые баллы не указаны"}
-            </span>
-            <span className="muted">
-              Рубрика {evaluation.rubric_version}
-              {report.mode === "live" && evaluation.model_name ? ` · ${evaluation.model_name}` : ""}
-            </span>
-          </div>
+          <small className="muted">
+            Рубрика {evaluation.rubric_version}
+            {report.mode === "live" && evaluation.model_name ? ` · ${evaluation.model_name}` : ""}
+          </small>
           {rubric?.criteria.length ? (
+            <>
+            <p className="muted">
+              Вес показывает, сколько из 100 баллов даёт критерий. За полное выполнение начисляются
+              все его баллы, за частичное — половина, за невыполненный критерий — ноль.
+            </p>
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Оценки по критериям">
               <table>
                 <thead>
                   <tr>
                     <th>Критерий</th>
                     <th>Вес</th>
-                    <th>Балл</th>
+                    <th>Выполнение</th>
+                    <th>Баллы</th>
                     <th>Обоснование</th>
                   </tr>
                 </thead>
@@ -729,14 +791,26 @@ function ReportDetail({
                   {rubric.criteria.map((item) => (
                     <tr key={item.id}>
                       <td>{item.text}</td>
-                      <td>{item.weight}</td>
-                      <td>{evaluation.scores.items?.[item.id] ?? "—"}</td>
+                      <td>{weightPercent(item.weight, sum)}</td>
+                      <td><Completion score={evaluation.scores.items?.[item.id]} /></td>
+                      <td><strong>{weightedPoints(evaluation.scores.items?.[item.id], item.weight, sum)}</strong></td>
                       <td>{evaluation.evidence.criteria?.[item.id] ?? "—"}</td>
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr>
+                    <th scope="row">Итог за задание</th>
+                    <th colSpan={2}>100%</th>
+                    <th colSpan={2}>{numberFormat.format(evaluation.total_score)} из 100</th>
+                  </tr>
+                </tfoot>
               </table>
             </div>
+            {rubric.criteria.some((c) => (5000 * c.weight) % sum !== 0) && (
+              <small>Баллы в строках округлены до сотых. Итог считается до округления.</small>
+            )}
+            </>
           ) : (
             <p className="muted">Карточка рубрики отсутствует.</p>
           )}
@@ -807,7 +881,7 @@ function ReportDetail({
                       : "Источник не указан"}
                 </p>
               )}
-              <TextBlock>{entry.content}</TextBlock>
+              {entry.role === "tool_call" ? <ToolRequest content={entry.content} /> : <TextBlock>{entry.content}</TextBlock>}
             </div>
           ))
         ) : (
@@ -855,7 +929,7 @@ function Reports({ auth }: { auth: string }) {
         ) : reports.state.status === "error" ? (
           <LoadError message={reports.state.message} retry={reports.reload} />
         ) : !available.length ? (
-          <p className="muted">Сдач пока нет. Обновите список после отправки задания кандидатом.</p>
+          <p className="muted">Нет доступных отчётов.</p>
         ) : (
           <>
             <div className="field">
@@ -875,6 +949,10 @@ function Reports({ auth }: { auth: string }) {
             ) : detail.state.status === "ready" && detail.state.data?.id === selected ? (
               <ReportDetail
                 options={available}
+                onRemoved={() => {
+                  setChosen("");
+                  reports.reload();
+                }}
                 report={detail.state.data}
                 open={(id) => {
                   setChosen(id);

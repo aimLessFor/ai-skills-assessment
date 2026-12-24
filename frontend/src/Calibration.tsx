@@ -4,20 +4,20 @@ import { TextBlock, Notice, useResource, LoadError } from "./ui";
 
 import { agreement } from "./agreement";
 import { downloadJSON } from "./Skills";
+import { totalWeight, weightedPoints, weightPercent } from "./ReportScore";
 import { Download } from "lucide-react";
 function Comparison({ rows }: { rows: Sample[] }) {
   const data = agreement(rows);
-  const { pairs, mae_pp, exact_percent, bias_pp, pearson } = data;
+  const { pairs, mae_pp, exact_percent, bias_pp } = data;
   const fmt = (n: number | null, suffix = "") =>
     n === null ? "—" : n.toLocaleString("ru-RU", { maximumFractionDigits: 3 }) + suffix;
   return (
     <>
-      <div className="kpis">
+      <div className="kpis agreement-kpis">
         {[
           ["Оценено экспертом", pairs.length + " из " + rows.length],
           ["Средняя ошибка", fmt(mae_pp, " п. п.")],
           ["Совпало по критериям", fmt(exact_percent, "%")],
-          ["Корреляция Пирсона", fmt(pearson)],
         ].map(([label, value]) => (
           <div key={label} className="panel kpi">
             {label}
@@ -74,11 +74,6 @@ function Comparison({ rows }: { rows: Sample[] }) {
               Точка выше линии означает, что ИИ дал больше баллов, ниже — меньше. Одинаковые пары
               накладываются друг на друга. В сравнении учтено оценок по критериям · {data.criteria_count}.
             </p>
-            <small>
-              {pearson === null
-                ? "Для корреляции нужно хотя бы три пары с разбросом оценок у обеих сторон."
-                : "Корреляция показывает связь между итогами. Даже при сильной связи ИИ может систематически завышать баллы."}
-            </small>
             <button
               className="secondary"
               onClick={() =>
@@ -98,6 +93,7 @@ function Mark({ auth, item, reload }: { auth: string; item: Sample; reload: () =
   const [marks, setMarks] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const sum = totalWeight(item.criteria);
   async function save() {
     setSaving(true);
     setError("");
@@ -126,7 +122,8 @@ function Mark({ auth, item, reload }: { auth: string; item: Sample; reload: () =
         <h2>{item.expert ? "Сопоставление оценок" : "Ваша оценка ответа"}</h2>
         {!item.expert && (
           <p className="muted">
-            0 — не выполнено, 1 — частично, 2 — полностью. Сначала выставьте баллы самостоятельно, до
+            Выберите степень выполнения каждого критерия. За частичное выполнение начисляется половина баллов.
+            Сначала выставьте оценки самостоятельно, до
             просмотра отчёта. После сохранения менять их нельзя.
           </p>
         )}
@@ -134,24 +131,26 @@ function Mark({ auth, item, reload }: { auth: string; item: Sample; reload: () =
           <div className="mark" key={c.id}>
             <div>
               <small>
-                Критерий {i + 1} · Вес {c.weight}
+                Критерий {i + 1} · Вес {weightPercent(c.weight, sum)}
               </small>
               {c.text}
             </div>
             {item.expert ? (
               <strong>
-                Вы · {item.expert.scores[c.id]} &nbsp; ИИ · {item.model?.[c.id]}
+                Вы · {weightedPoints(item.expert.scores[c.id], c.weight, sum)}<br />
+                ИИ · {weightedPoints(item.model?.[c.id], c.weight, sum)}
               </strong>
             ) : (
               <div className="choice" role="group" aria-label={"Критерий " + (i + 1)}>
                 {[0, 1, 2].map((n) => (
                   <button
                     key={n}
+                    title={["Не выполнено", "Частично", "Полностью"][n]}
                     disabled={saving}
                     aria-pressed={marks[c.id] === n}
                     onClick={() => setMarks({ ...marks, [c.id]: n })}
                   >
-                    {n}
+                    {n * 50}%
                   </button>
                 ))}
               </div>
@@ -160,8 +159,8 @@ function Mark({ auth, item, reload }: { auth: string; item: Sample; reload: () =
         ))}
         {item.expert ? (
           <div className="score-line">
-            <b>Эксперт · {item.expert.percent}%</b>
-            <b>ИИ · {item.model_percent}%</b>
+            <b>Эксперт · {item.expert.percent.toLocaleString("ru-RU")} из 100</b>
+            <b>ИИ · {item.model_percent?.toLocaleString("ru-RU") ?? "—"} из 100</b>
             <span>ИИ − эксперт · {Number((item.model_percent! - item.expert.percent).toFixed(2))} п. п.</span>
           </div>
         ) : (
@@ -200,7 +199,7 @@ export function Calibration({ auth }: { auth: string }) {
       </div>
       {mode === "mock" && (
         <Notice kind="warning">
-          Учебные нули имитатора не отражают точность GigaChat. Эти пары не входят в Live.
+          Учебные нули имитатора не отражают точность GigaChat. Эти пары исключены из статистики GigaChat.
         </Notice>
       )}
       {samples.state.status === "loading" ? (

@@ -124,7 +124,7 @@ export function Recovery({ back }: { back: () => void }) {
                 maxLength={128}
                 required
               />
-              <small>8–128 символов ASCII</small>
+              <small>От 8 до 128 символов английской раскладки</small>
             </label>
             {error && <Notice kind="error">{error}</Notice>}
             <button className="primary" aria-busy={busy}>
@@ -153,6 +153,9 @@ const labels: Record<string, string> = {
   timer: "Запуск таймера",
   closed: "Закрытие сессии",
   published: "Публикация задания",
+  library_removed: "Удаление задания из банка",
+  session_removed: "Удаление сессии",
+  report_removed: "Удаление отчёта",
   approved: "Рекомендация подтверждена",
   rejected: "Рекомендация отклонена",
 };
@@ -178,7 +181,7 @@ export function Activity({ auth }: { auth: string }) {
                 <th>Время</th>
                 <th>Пользователь</th>
                 <th>Действие</th>
-                <th>ID объекта</th>
+                <th>Идентификатор объекта</th>
               </tr>
             </thead>
             <tbody>

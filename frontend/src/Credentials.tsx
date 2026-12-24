@@ -56,7 +56,7 @@ export function Credentials({ signup }: { signup: boolean }) {
             {show ? <EyeOff /> : <Eye />}
           </button>
         </span>
-        {signup && <small>8–128 символов. Латиница, цифры и знаки ASCII.</small>}
+        {signup && <small>8–128 символов. Используйте английские буквы, цифры и знаки с английской клавиатуры.</small>}
       </div>
     </>
   );

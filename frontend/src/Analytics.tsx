@@ -23,17 +23,19 @@ export function Lifecycle({
   const { state, reload: refresh } = useResource(
     useCallback((s: AbortSignal) => api.analytics(auth, s), [auth]),
   );
-  const [confirm, ask] = useState(""),
+  const [confirm, ask] = useState<{ id: string; action: "close" | "remove" } | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  async function close() {
+  async function apply() {
+    if (!confirm || busy) return;
     setBusy(true);
     setError("");
     try {
-      await api.close(auth, confirm);
-      ask("");
-      refresh();
-      reload();
+      if (confirm.action === "remove") await api.removeSession(auth, confirm.id);
+      else await api.close(auth, confirm.id);
+      ask(null);
+      if (confirm.id === selected) reload();
+      else refresh();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -44,34 +46,55 @@ export function Lifecycle({
   if (state.status === "loading") return <small>Загрузка архива…</small>;
   const current = state.data.find((g) => g.id === selected && !g.archived);
   const archive = state.data.filter((g) => g.archived);
+  function actions(group: Group) {
+    if (confirm?.id !== group.id) {
+      return (
+        <div className="row">
+          {!group.archived && (
+            <button className="secondary" disabled={busy} onClick={() => {
+              setError("");
+              ask({ id: group.id, action: "close" });
+            }}>
+              Закрыть сессию
+            </button>
+          )}
+          <button className="remove" disabled={busy} onClick={() => {
+            setError("");
+            ask({ id: group.id, action: "remove" });
+          }}>
+            Удалить сессию
+          </button>
+        </div>
+      );
+    }
+    const removing = confirm.action === "remove";
+    return (
+      <div className="stack">
+        <Notice kind="warning">
+          {removing
+            ? `Удалить сессию «${group.title}»? Она исчезнет из списка, архива и аналитики. Приглашения и приём работ прекратятся. Сданные работы, отчёты и задания в банке сохранятся. Отменить удаление нельзя.`
+            : "Приём работ и приглашений завершится для всей сессии. Отчёты сохранятся. Возобновить сессию нельзя."}
+        </Notice>
+        {error && <Notice kind="error">{error}</Notice>}
+        <div className="row">
+          <button className="secondary" disabled={busy} onClick={() => ask(null)}>
+            Отмена
+          </button>
+          <button className="remove" disabled={busy} onClick={apply}>
+            {busy ? "Подождите…" : removing ? "Подтвердить удаление" : "Закрыть и архивировать"}
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <>
       {current && (
         <div className="stack">
           {rules(current)}
-          {confirm === selected ? (
-            <>
-              <Notice kind="warning">
-                Приём работ и приглашений завершится для всей сессии. Отчёты сохранятся. Возобновить сессию
-                нельзя.
-              </Notice>
-              <div className="row">
-                <button className="secondary" disabled={busy} onClick={() => ask("")}>
-                  Отмена
-                </button>
-                <button className="remove" disabled={busy} onClick={close}>
-                  Закрыть и архивировать
-                </button>
-              </div>
-            </>
-          ) : (
-            <button className="secondary" onClick={() => ask(selected)}>
-              Закрыть сессию
-            </button>
-          )}
+          {actions(current)}
         </div>
       )}
-      {error && <Notice kind="error">{error}</Notice>}
       <details className="journal">
         <summary>Архив · {archive.length}</summary>
         {!archive.length && <small>Здесь появятся закрытые сессии и сессии с истёкшим дедлайном.</small>}
@@ -82,6 +105,7 @@ export function Lifecycle({
             <small>
               Участников {g.participants.length} · Заданий {g.assignments.length}
             </small>
+            {actions(g)}
           </div>
         ))}
       </details>

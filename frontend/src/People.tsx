@@ -134,7 +134,7 @@ function Invite({ auth, id }: { auth: string; id: string }) {
       </p>
       <form onSubmit={issue} className="stack">
         <label className="field">
-          Email кандидата
+          Электронная почта кандидата
           <input
             type="email"
             placeholder="name@example.com"

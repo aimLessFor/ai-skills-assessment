@@ -11,8 +11,8 @@ import httpx
 import pytest
 from gigachat.exceptions import AuthenticationError, ServerError
 
-from app.core.llm import (ANSWER_MODEL, MODEL, TOOL, LiveClient, MockClient,
-                          create_client, generate_answer, judge_answer,
+from app.core.llm import (ANSWER_MAX_TOKENS, ANSWER_MODEL, MODEL, TOOL, LiveClient, MockClient,
+                          analyze_prompt, create_client, generate_answer, judge_answer,
                           manual_task, propose_task)
 
 
@@ -81,6 +81,20 @@ def test_manual_rubric_and_weighted_grade(count):
     sdk.close.assert_called_once()
 
 
+def test_invalid_grade_json_gets_one_format_retry_without_repeating_tool_call():
+    card = rubric(2)
+    sdk = Mock()
+    sdk.chat.side_effect = [tool_response(card), reply("не JSON"), grade_response(card)]
+    trace = []
+
+    report = judge_answer(LiveClient(sdk, retries=0), card, "Ответ", trace)
+
+    assert report["rubric_version"] == "v7"
+    assert sdk.chat.call_count == 3
+    assert len(trace) == 1
+    assert trace[0] == {"source": "model", "name": TOOL, "arguments": {"task_id": card["task_id"]}}
+
+
 def test_snapshot_is_independent_of_caller_mutation():
     card = rubric(2)
     original = json.loads(json.dumps(card))
@@ -106,6 +120,7 @@ def test_executor_receives_only_exact_prompt():
     result = generate_answer(client, prompt)
     payload = client.chat.call_args.args[0]
     assert payload["model"] == ANSWER_MODEL
+    assert payload["max_tokens"] == ANSWER_MAX_TOKENS == 8192
     assert payload["messages"] == [{"role": "user", "content": prompt}]
     assert payload["function_call"] == "none" and "functions" not in payload
     assert result["answer"] == "Ответ  \n"
@@ -124,6 +139,28 @@ def test_executor_rejects_incomplete_response(response):
     result = generate_answer(client, "Текст")
     assert result["status"] == "incomplete_or_filtered"
     assert "answer" not in result
+
+
+def test_prompt_analysis_marks_unverifiable_model_output_without_failing_grade():
+    prompt = "Напиши сообщение из двух предложений."
+    features = {key: {"fragment": "Перефразированная цитата", "explanation": "Найден признак."}
+                for key in ("task", "role", "context", "constraints", "format")}
+    features["role"] = {"unexpected": True}
+    result = {**features, "quality": {"unexpected": True}}
+    client = Mock()
+    client.chat.return_value = reply(json.dumps(result, ensure_ascii=False))
+
+    analysis = analyze_prompt(client, prompt, brief="Составьте короткое сообщение.")
+
+    assert analysis.get("quality") is None
+    assert analysis["features"]["task"] == {
+        "fragment": None,
+        "explanation": "Точная цитата не подтверждена исходным промптом.",
+    }
+    assert analysis["features"]["role"] == {
+        "fragment": None,
+        "explanation": "Модель не вернула проверяемый разбор этого признака.",
+    }
 
 
 @pytest.mark.parametrize("name,args,finish", [
@@ -180,7 +217,7 @@ def test_correct_id_with_extra_arguments_or_filtered_finish_is_denied():
 def test_invalid_final_evaluation_is_rejected(response):
     card = rubric()
     client = Mock()
-    client.chat.side_effect = [tool_response(card), response]
+    client.chat.side_effect = [tool_response(card), response, response]
     trace = []
     with pytest.raises(ValueError):
         judge_answer(client, card, "Ответ", trace)
@@ -189,7 +226,8 @@ def test_invalid_final_evaluation_is_rejected(response):
     if unexpected_call is not None:
         assert trace[-1]["name"] == unexpected_call.name
         assert trace[-1]["arguments"] == unexpected_call.arguments
-    assert client.chat.call_count == 2
+    retries_grade = (response.choices[0].finish_reason == "stop" and unexpected_call is None)
+    assert client.chat.call_count == (3 if retries_grade else 2)
 
 
 @pytest.fixture

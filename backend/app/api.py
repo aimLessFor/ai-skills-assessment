@@ -12,7 +12,7 @@ from app.core.tasks import candidate_tasks_query, publish_task, published_respon
 from app.core.reviews import ai_usage, decide_review
 from app.schemas.review import AIUsageEntry, ReviewRequest, ReviewResponse
 from app.core.submissions import (candidate_response, hr_report, hr_submissions_query, hr_summary,
-                                  own_submission, process_submission, reserve_submission)
+                                  own_submission, process_submission, remove_hr_report, reserve_submission)
 from app.models import Assessment, AssessmentStatus, AssessmentTask, Submission
 from app.schemas.assessment import AssessmentResponse
 from app.schemas.task import (CandidateTaskResponse, DraftTaskRequest, DraftTaskResponse,
@@ -124,6 +124,12 @@ def hr_submissions(user: Principal = Depends(require_hr), db: Session = Depends(
 @router.get("/hr/submissions/{submission_id}/report", tags=["HR"], response_model=HRSubmissionReport)
 def read_hr_report(submission_id: UUID, user: Principal = Depends(require_hr), db: Session = Depends(get_db)):
     return hr_report(db, user.id, submission_id)
+
+
+@router.delete("/hr/submissions/{submission_id}/report", tags=["HR"])
+def delete_report(submission_id: UUID, user: Principal = Depends(require_hr), db: Session = Depends(get_db)):
+    """Удалить отчёт из кабинета HR с сохранением сдачи и решения."""
+    return remove_hr_report(db, user.id, submission_id)
 
 
 @router.post("/hr/submissions/{submission_id}/review", tags=["HR"], response_model=ReviewResponse)

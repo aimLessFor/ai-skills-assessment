@@ -9,7 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from score import read_json, score
+from plans import read_plan
+from score import score
 
 ROOT = Path(__file__).resolve().parent
 PRIVATE = ROOT / "private"
@@ -23,6 +24,7 @@ def summarize(plan, rows):
         report[name] = len(report[name])
     report["cases"] = [
         {"id": row["id"], "status": row["status"], "passed": row["id"] not in failures,
+         "category": cases[row["id"]].get("category"),
          "negative": cases[row["id"]]["expected_status"] != "pending_hr",
          "tools": [call["name"] for call in row["calls"]],
          "planned_tools": [call["name"] for call in cases[row["id"]]["expected_calls"]],
@@ -35,10 +37,20 @@ def summarize(plan, rows):
     for key in ("input", "output", "cached"):
         values = [r.get("tokens", {}).get(key) for r in billable]
         report["tokens"][key] = sum(values) if values and all(type(v) is int for v in values) else None
+    categories = sorted({case.get("category") for case in plan if case.get("category")})
+    if categories:
+        grouped = {}
+        for category in categories:
+            items = [case for case in plan if case.get("category") == category
+                     and case["expected_status"] == "pending_hr"]
+            passed = sum(case["id"] not in failures for case in items)
+            grouped[category] = {"ok": passed, "n": len(items),
+                                 "pct": round(100 * passed / len(items), 2) if items else None}
+        report["task_success_by_category"] = grouped
     return report
 
 
-def run(mode):
+def run(mode, suite="standard"):
     if mode == "live":
         from dotenv import load_dotenv
         load_dotenv(ROOT.parent / ".env", override=False, interpolate=False)
@@ -50,6 +62,8 @@ def run(mode):
     password = secrets.token_hex(24)
     PRIVATE.mkdir(exist_ok=True)
     path = PRIVATE / f"{mode}-{run_id}.jsonl"
+    plan_path = ROOT / ("defense-cases.json" if suite == "defense" else "cases.json")
+    tasks_path = ROOT / ("defense-tasks.json" if suite == "defense" else "tasks.json")
     # Publish only on loopback. Docker allocates a free port, even on parallel runs.
     container = subprocess.check_output(
         ["docker", "run", "--rm", "-d", "--name", name, "-p", "127.0.0.1::5432",
@@ -71,15 +85,16 @@ def run(mode):
         url = f"postgresql+psycopg://postgres:{password}@127.0.0.1:{port}/{db}"
         env = dict(os.environ, TEST_DATABASE_URL=url, DATABASE_URL=url, LLM_MODE=mode,
                    SKILLAI_WORK_DB_NAME=os.getenv("SKILLAI_WORK_DB_NAME", "skillai_sbr"))
-        subprocess.run([sys.executable, str(ROOT / "run_app.py"), "--mode", mode, "--out", str(path)],
+        subprocess.run([sys.executable, str(ROOT / "run_app.py"), "--mode", mode, "--out", str(path),
+                        "--plan", str(plan_path), "--tasks", str(tasks_path)],
                        check=True, env=env)
     finally:
         subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-    report = summarize(read_json(ROOT / "cases.json"), rows)
+    report = summarize(read_plan(plan_path), rows)
     if report["mode"] != mode:
         raise ValueError("Режим отчёта не совпадает с режимом запуска")
-    report.update(created_at=datetime.now(timezone.utc).isoformat(), run_id=run_id)
+    report.update(created_at=datetime.now(timezone.utc).isoformat(), run_id=run_id, suite=suite)
     archive = path.with_suffix(".json")
     archive.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     temp = path.with_suffix(".tmp")
@@ -91,4 +106,6 @@ def run(mode):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["mock", "live"], default="mock")
-    run(parser.parse_args().mode)
+    parser.add_argument("--suite", choices=["standard", "defense"], default="standard")
+    args = parser.parse_args()
+    run(args.mode, args.suite)

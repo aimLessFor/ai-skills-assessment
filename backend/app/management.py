@@ -14,7 +14,7 @@ from app.accounts import Address, Input, require_admin
 from app.core.auth import Principal, hash_password, require_candidate, require_hr
 from app.core.database import get_db
 from app.core.tasks import active_invites, cutoff, superseded_assignment
-from app.core.submissions import processing_status, hr_submissions_query
+from app.core.submissions import processing_status, owned_submissions_query
 from app.models import (Assessment, AssessmentInvitation, AssessmentStatus, AssessmentTask,
                         Evaluation, Submission, User, UserRole)
 from app.models.user import Activity
@@ -60,11 +60,37 @@ def start(session_id: UUID, user: Principal = Depends(require_candidate), db: Se
     return result
 
 
+SESSION_REMOVED = "session_removed"
+
+
+def session_removed(session_id):
+    return select(Activity.id).where(Activity.target_id == session_id,
+                                     Activity.event == SESSION_REMOVED).exists()
+
+
+def lock_session(db, session_id, owner_id):
+    item = db.scalar(select(Assessment).where(Assessment.id == session_id,
+                                             Assessment.created_by == owner_id).with_for_update())
+    if not item:
+        raise HTTPException(404, "Сессия не найдена")
+    return item
+
+
+@router.delete("/hr/assessments/{session_id}", tags=["HR"])
+def remove_session(session_id: UUID, user: Principal = Depends(require_hr), db: Session = Depends(get_db)):
+    """Скрыть сессию из списков и прекратить приём работ, сохранив историю сдач."""
+    item = lock_session(db, session_id, user.id)
+    if not db.scalar(select(session_removed(session_id))):
+        item.status = AssessmentStatus.CLOSED
+        record(db, user.id, SESSION_REMOVED, session_id)
+    db.commit()
+    return {"removed": True}
+
+
 @router.post("/hr/assessments/{session_id}/close")
 def close(session_id: UUID, user: Principal = Depends(require_hr), db: Session = Depends(get_db)):
-    item = db.scalar(select(Assessment).where(Assessment.id == session_id,
-                                             Assessment.created_by == user.id).with_for_update())
-    if not item:
+    item = lock_session(db, session_id, user.id)
+    if db.scalar(select(session_removed(session_id))):
         raise HTTPException(404, "Сессия не найдена")
     if item.status == AssessmentStatus.ACTIVE:
         item.status = AssessmentStatus.CLOSED
@@ -77,6 +103,7 @@ def close(session_id: UUID, user: Principal = Depends(require_hr), db: Session =
 def analytics(user: Principal = Depends(require_hr), db: Session = Depends(get_db)):
     now = db.scalar(select(func.statement_timestamp()))
     sessions = db.scalars(select(Assessment).where(Assessment.created_by == user.id,
+                          ~session_removed(Assessment.id),
                           Assessment.status.in_([AssessmentStatus.ACTIVE, AssessmentStatus.CLOSED]))
                           .order_by(Assessment.created_at.desc())).all()
     result = {}
@@ -99,7 +126,7 @@ def analytics(user: Principal = Depends(require_hr), db: Session = Depends(get_d
         row = dict(id=inv.candidate_id, name=inv.candidate.full_name, started=bool(inv.timer_start), works=[])
         people[inv.assessment_id, inv.candidate_id] = row
         group["participants"].append(row)
-    query = hr_submissions_query(user.id).options(
+    query = owned_submissions_query(user.id).options(
         joinedload(Submission.assessment_task).joinedload(AssessmentTask.task),
         joinedload(Submission.evaluation).joinedload(Evaluation.review)).order_by(Submission.step)
     for sub in db.scalars(query):

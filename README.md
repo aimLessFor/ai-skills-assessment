@@ -293,3 +293,6 @@ Push-Location backend
 Pop-Location
 .\backend\.venv\Scripts\python.exe -m unittest discover -s evals -q
 ```
+
+
+For the 35-case defense benchmark (20 simple, 10 boundary, 5 adversarial), commands, metric definitions, and report locations, see [evals/BENCHMARKS.md](evals/BENCHMARKS.md).

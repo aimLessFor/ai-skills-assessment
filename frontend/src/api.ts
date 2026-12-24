@@ -183,7 +183,7 @@ export class ApiError extends Error {
 
 export function authorizationFor(email: string, password: string): string {
   if (!/^[\x00-\x7f]+$/.test(`${email}:${password}`)) {
-    throw new ApiError("Для входа используйте email и пароль из символов ASCII.");
+    throw new ApiError("Введите почту и пароль в английской раскладке.");
   }
   return `Basic ${btoa(`${email.trim()}:${password}`)}`;
 }
@@ -206,20 +206,20 @@ function isSubmission(value: unknown): value is Submission {
 }
 
 const statusMessages: Record<number, string> = {
-  401: "Неверные учётные данные. Проверьте email и пароль.",
+  401: "Неверные учётные данные. Проверьте адрес электронной почты и пароль.",
   403: "Для этого действия у вашей учётной записи нет прав.",
   404: "Запись не найдена или недоступна.",
   409: "Запрос конфликтует с сохранёнными данными.",
   422: "Проверьте заполнение полей.",
   502: "Сервер не смог завершить обработку. Повторите запрос позже.",
-  503: "Сервис пока недоступен. Проверьте запуск backend и режим LLM.",
+  503: "Сервис временно недоступен. Попробуйте позже.",
   504: "Сервер не дождался ответа модели. Повторите запрос.",
 };
 
 async function request<T>(
   path: string,
   authorization?: string,
-  options: { body?: object; signal?: AbortSignal } = {},
+  options: { body?: object; signal?: AbortSignal; method?: "DELETE" } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (authorization) headers.Authorization = authorization;
@@ -228,7 +228,7 @@ async function request<T>(
   let response: Response;
   try {
     response = await fetch(`${baseUrl}/api${path}`, {
-      method: options.body ? "POST" : "GET",
+      method: options.method ?? (options.body ? "POST" : "GET"),
       headers,
       body: options.body ? JSON.stringify(options.body) : undefined,
       signal: options.signal,
@@ -238,7 +238,7 @@ async function request<T>(
     });
   } catch (error) {
     if (options.signal?.aborted) throw error;
-    throw new ApiError("Нет связи с сервером. Проверьте запуск backend и повторите запрос.");
+    throw new ApiError("Нет связи с сервером. Проверьте подключение и повторите запрос.");
   }
 
   let data: unknown;
@@ -257,6 +257,14 @@ async function request<T>(
   if (!response.ok) {
     const submission = isSubmission(data) ? data : undefined;
     const detail = isObject(data) && typeof data.detail === "string" ? data.detail : undefined;
+    if (response.status === 404 && detail === "Not Found") {
+      throw new ApiError(
+        options.method === "DELETE" && path.startsWith("/hr/library/")
+          ? "Удаление из банка недоступно. Перезапустите сервер SkillAI после обновления."
+          : "Запрошенная страница или действие недоступны.",
+        response.status,
+      );
+    }
     const message =
       submission?.error?.message ||
       (response.status === 401 ? statusMessages[401] : undefined) ||
@@ -306,9 +314,11 @@ export interface Rate {
 }
 export interface Benchmark {
   mode: Mode;
+  suite?: string;
   run_id: string;
   created_at: string;
   task_success: Rate;
+  task_success_by_category?: Record<string, Rate>;
   tool_calling: Rate;
   tool_recall: Rate;
   argument_accuracy_given_correct_name: Rate;
@@ -406,6 +416,8 @@ export const api = {
   start: (auth: string, id: string) => request("/schedule/" + id + "/start", auth, { body: {} }),
   analytics: (auth: string, signal: AbortSignal) => requestList<Group>("/hr/analytics", auth, signal),
   close: (auth: string, id: string) => request("/hr/assessments/" + id + "/close", auth, { body: {} }),
+  removeSession: (auth: string, id: string) =>
+    request<{ removed: boolean }>("/hr/assessments/" + encodeURIComponent(id), auth, { method: "DELETE" }),
   manage: (auth: string, id: string, action: string) =>
     request<{ code?: string }>("/admin/users/" + id + "/action", auth, { body: { action } }),
   recover: (body: { email: string; code: string; password: string }) =>
@@ -413,6 +425,8 @@ export const api = {
   activity: (auth: string, signal: AbortSignal) => requestList<EventRow>("/admin/activity", auth, signal),
   library: (auth: string, signal: AbortSignal) =>
     request<{ items: Template[]; skipped: number }>("/hr/library", auth, { signal }),
+  removeTemplate: (auth: string, id: string) =>
+    request<{ removed: boolean }>("/hr/library/" + encodeURIComponent(id), auth, { method: "DELETE" }),
   skills: (auth: string, id: string, signal: AbortSignal) =>
     requestList<Skill>("/hr/submissions/" + encodeURIComponent(id) + "/skills", auth, signal),
   samples: (auth: string, signal: AbortSignal) => requestList<Sample>("/hr/calibration", auth, signal),
@@ -465,6 +479,8 @@ export const api = {
     requestList<HRSubmissionSummary>("/hr/submissions", auth, signal),
   report: (auth: string, id: string, signal?: AbortSignal) =>
     request<HRReport>(`/hr/submissions/${encodeURIComponent(id)}/report`, auth, { signal }),
+  removeReport: (auth: string, id: string) =>
+    request<{ removed: boolean }>(`/hr/submissions/${encodeURIComponent(id)}/report`, auth, { method: "DELETE" }),
   review: (auth: string, id: string, decision: HRReview["decision"], approved_text: string | null) =>
     request<HRReview>(`/hr/submissions/${encodeURIComponent(id)}/review`, auth, {
       body: { decision, approved_text },

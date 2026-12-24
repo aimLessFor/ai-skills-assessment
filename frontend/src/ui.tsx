@@ -30,7 +30,7 @@ export function LoadError({ message, retry }: { message: string; retry: () => vo
 }
 
 export function ModeBadge({ mode }: { mode?: Mode | null }) {
-  return mode === "mock" ? <span className="demo-label">Демонстрационные данные</span> : mode === "live" ? <span className="live-label">GigaChat · Live</span> : null;
+  return mode === "mock" ? <span className="demo-label">Демонстрационные данные</span> : mode === "live" ? <span className="live-label">GigaChat · Реальные запросы</span> : null;
 }
 
 export const statusLabels: Record<ProcessingStatus, string> = {

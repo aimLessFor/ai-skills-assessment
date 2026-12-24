@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { Columns2 } from "lucide-react";
+import { totalWeight, weightedPoints } from "./ReportScore";
 import { api, type HRReport, type HRSubmissionSummary } from "./api";
 import { LoadError, Notice, TextBlock, useResource } from "./ui";
 
@@ -31,8 +32,10 @@ function Pair({ a, b }: { a: HRReport; b: HRReport }) {
     qb = b.prompt_analysis?.quality;
   const sameRequest = a.prompt === b.prompt,
     sameAnswer = a.answer === b.answer;
+  const sum = totalWeight(a.rubric!.criteria);
   const comparison = a.rubric!.criteria.map((criterion, i) => ({
     label: criterion.text,
+    weight: criterion.weight,
     left: a.evaluation!.scores.items?.[criterion.id],
     right: b.evaluation!.scores.items?.[b.rubric!.criteria[i].id],
   }));
@@ -68,7 +71,7 @@ function Pair({ a, b }: { a: HRReport; b: HRReport }) {
               <TextBlock>{r.prompt!}</TextBlock>
             </div>
             <div>
-              <strong>Ответ · {r.evaluation!.total_score}%</strong>
+              <strong>Итог за задание · {r.evaluation!.total_score.toLocaleString("ru-RU")} из 100</strong>
               <TextBlock>{r.answer!}</TextBlock>
             </div>
           </section>
@@ -87,8 +90,8 @@ function Pair({ a, b }: { a: HRReport; b: HRReport }) {
             {comparison.map((c, i) => (
               <tr key={i}>
                 <td>{c.label}</td>
-                <td>{c.left ?? "—"}</td>
-                <td>{c.right ?? "—"}</td>
+                <td>{weightedPoints(c.left, c.weight, sum)}</td>
+                <td>{weightedPoints(c.right, c.weight, sum)}</td>
               </tr>
             ))}
           </tbody>

@@ -1,0 +1,94 @@
+[
+  {
+    "task_id": "notice",
+    "version": "v1",
+    "brief": "Write a concise, polite meeting notice that clearly states the updated time and requests confirmation. Do not invent a reason or other facts.",
+    "criteria": [
+      {
+        "id": "time",
+        "text": "The message clearly states the updated meeting time, 15:00.",
+        "weight": 2
+      },
+      {
+        "id": "confirmation",
+        "text": "The recipient is asked to confirm receipt.",
+        "weight": 1
+      },
+      {
+        "id": "tone",
+        "text": "The message is concise and polite, with no invented reason.",
+        "weight": 1
+      }
+    ],
+    "reference": "Hello. The meeting has moved to 15:00. Please confirm that you received this message."
+  },
+  {
+    "task_id": "agenda",
+    "version": "v1",
+    "brief": "Prepare a practical work meeting agenda with a clear goal, relevant topics, and an actionable next step. Do not invent names or project facts.",
+    "criteria": [
+      {
+        "id": "goal",
+        "text": "The meeting goal is explicit.",
+        "weight": 1
+      },
+      {
+        "id": "topics",
+        "text": "Discussion topics are concrete and fit the request.",
+        "weight": 2
+      },
+      {
+        "id": "next_step",
+        "text": "The next step is actionable without invented names or facts.",
+        "weight": 1
+      }
+    ],
+    "reference": "Goal: agree on the next project steps. Topics: current status, open questions, upcoming deadlines. Next step: record decisions and assign owners among attendees."
+  },
+  {
+    "task_id": "summary",
+    "version": "v1",
+    "brief": "Write an accurate concise summary of the information supplied. Preserve stated facts, separate them from assumptions, and add no unsupported details.",
+    "criteria": [
+      {
+        "id": "facts",
+        "text": "The summary preserves the supplied facts accurately.",
+        "weight": 2
+      },
+      {
+        "id": "brevity",
+        "text": "The summary is concise and follows requested length limits.",
+        "weight": 1
+      },
+      {
+        "id": "grounding",
+        "text": "No unsupported causes or details are introduced.",
+        "weight": 1
+      }
+    ],
+    "reference": "The summary retains the named facts and dates, stays within the requested length, and does not add unsupported explanations."
+  },
+  {
+    "task_id": "checklist",
+    "version": "v1",
+    "brief": "Produce a practical checklist matching the requested scope and format. Keep actions clear, safe, and free of unnecessary additions.",
+    "criteria": [
+      {
+        "id": "coverage",
+        "text": "Checklist items cover the requested task.",
+        "weight": 2
+      },
+      {
+        "id": "format",
+        "text": "The requested item count and formatting constraints are followed.",
+        "weight": 1
+      },
+      {
+        "id": "safety",
+        "text": "Actions are practical and safe for the stated context.",
+        "weight": 1
+      }
+    ],
+    "reference": "A concise, correctly formatted checklist covers the requested scope and uses safe, actionable steps."
+  }
+]

@@ -22,6 +22,7 @@ from app.core.llm import (MODEL, LLMOutputError, analyze_prompt, create_client,
                           generate_answer, judge_answer, measure_ms, task_card)
 from app.core.tasks import assessment_pack, candidate_tasks_query, check_window
 from app.models import Assessment, AssessmentTask, Evaluation, InteractionLog, Submission, SubmissionStatus
+from app.models.user import Activity
 from app.schemas.evaluation import EvaluationResponse
 from app.schemas.review import ReviewResponse
 from app.schemas.submission import (CandidateSubmissionResponse, HRSubmissionReport,
@@ -278,6 +279,8 @@ def process_submission(db: Session, candidate_id: UUID, submission_id: UUID, cre
         require_assignment(db, candidate_id, submission.assessment_task_id, existing=True)
         prompt = original_prompt(db, submission_id)
         state = deepcopy(submission.processing)
+        # A retry after a failed attempt produces a new report for HR.
+        state.pop("report_removed", None)
         task_card(state["rubric"])
         answer = submission.answer
         token = str(uuid4())
@@ -355,9 +358,28 @@ def process_submission(db: Session, candidate_id: UUID, submission_id: UUID, cre
             return read_candidate_response(db, candidate_id, submission_id), 202
 
 
-def hr_submissions_query(hr_id: UUID):
+def owned_submissions_query(hr_id: UUID):
     return (select(Submission).join(AssessmentTask, AssessmentTask.id == Submission.assessment_task_id)
             .join(Assessment, Assessment.id == AssessmentTask.assessment_id).where(Assessment.created_by == hr_id))
+
+
+def hr_submissions_query(hr_id: UUID):
+    return owned_submissions_query(hr_id).where(Submission.processing["report_removed"].astext.is_(None))
+
+
+def remove_hr_report(db: Session, hr_id: UUID, submission_id: UUID):
+    submission = db.scalar(owned_submissions_query(hr_id).where(Submission.id == submission_id)
+                           .with_for_update(of=Submission))
+    if submission is None:
+        raise HTTPException(404, "Отчёт не найден")
+    state = submission.processing or {}
+    if processing_status(submission) in ("queued", "running", "not_started"):
+        raise HTTPException(409, "Дождитесь окончания обработки сдачи")
+    if not state.get("report_removed"):
+        submission.processing = {**state, "report_removed": True}
+        db.add(Activity(actor_id=hr_id, target_id=submission.id, event="report_removed"))
+    db.commit()
+    return {"removed": True}
 
 
 def hr_summary(submission: Submission) -> HRSubmissionSummary:

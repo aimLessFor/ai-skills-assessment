@@ -123,14 +123,19 @@ function Login({ onLogin }: { onLogin: (session: Session) => void }) {
     if (busy) return;
     setBusy(true);
     setError("");
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
     try {
       const data = accountData(event.currentTarget);
       const auth = authorizationFor(data.email, data.password);
-      const user = signup ? await api.register(data) : await api.me(auth);
+      const user = signup ? await api.register(data) : await api.me(auth, controller.signal);
       onLogin({ auth, user });
     } catch (e) {
-      setError(errorMessage(e));
+      setError(!signup && controller.signal.aborted
+        ? "Сервер не ответил за 15 секунд. Повторите вход."
+        : errorMessage(e));
     } finally {
+      window.clearTimeout(timeout);
       setBusy(false);
     }
   }
@@ -274,7 +279,7 @@ function Workspace({ session, logout }: { session: Session; logout: () => void }
               {mode.state.status === "ready" ? (
                 <>
                   <Check size={15} />
-                  {mode.state.data.mode === "live" ? "GigaChat · Live" : "Демо · имитация ИИ"}
+                  {mode.state.data.mode === "live" ? "GigaChat · Реальные запросы" : "Демо · имитация ИИ"}
                 </>
               ) : mode.state.status === "error" ? (
                 <button onClick={mode.reload}>Проверить связь</button>

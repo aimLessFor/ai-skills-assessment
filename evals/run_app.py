@@ -62,8 +62,9 @@ def prepare_database():
 
 def load_inputs(plan_path, tasks_path):
     from app.core.llm import task_card
+    from plans import read_plan
 
-    plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
+    plan = read_plan(plan_path)
     tasks = json.loads(tasks_path.read_text(encoding="utf-8-sig"))
     cards = {}
     for data in tasks:

@@ -822,6 +822,46 @@ section.work-section:has(.result-panel),
 .report-detail h4 {
   margin-bottom: 12px;
 }
+.report-materials {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  margin-block: 24px;
+}
+.report-material {
+  --marker: var(--accent);
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--marker);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.material-prompt {
+  --marker: #9259df;
+}
+.material-answer {
+  --marker: #159e80;
+}
+.report-material h4 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 14px clamp(14px, 3vw, 22px);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--marker) 9%, var(--paper));
+  font-size: 1.08rem;
+}
+.report-material h4 svg {
+  color: var(--marker);
+  flex: none;
+}
+.report-materials .report-material > :last-child {
+  margin: 0;
+  padding: clamp(14px, 3vw, 22px);
+  overflow-wrap: anywhere;
+}
 .analysis-row {
   display: grid;
   grid-template-columns: 150px 1fr;
@@ -899,6 +939,9 @@ details[open] summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+}
+.agreement-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
 }
 .kpi {
   padding: 20px;
@@ -1032,6 +1075,53 @@ code {
 .pair b {
   font-size: clamp(21px, 3vw, 34px);
   letter-spacing: -0.055em;
+}
+.report-score > div {
+  gap: 6px;
+  align-content: center;
+}
+.report-score > div:first-child {
+  background: var(--tint);
+}
+.score-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 8px;
+  background: var(--field);
+  overflow: hidden;
+}
+.score-track > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.completion {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+.completion::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--level);
+  print-color-adjust: exact;
+}
+.completion-0 { --level: #e34455; }
+.completion-1 { --level: #e69b16; }
+.completion-2 { --level: #16a272; }
+.report-detail tfoot th {
+  background: var(--tint);
+  font-weight: 800;
+}
+.report-score > div:last-child b {
+  font-size: 1.25rem;
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  color: inherit;
 }
 .num,
 .step > b {

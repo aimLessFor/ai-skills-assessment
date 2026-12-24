@@ -27,3 +27,7 @@ class AssessmentResponse(BaseModel):
     created_by: uuid.UUID
     status: AssessmentStatus
     created_at: datetime
+    vacancy: str | None = None
+    deadline: datetime | None = None
+    minutes: int | None = None
+    max_steps: int = 1

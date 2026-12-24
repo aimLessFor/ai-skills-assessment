@@ -46,6 +46,8 @@ class AssessmentInvitation(Base):
         nullable=False,
     )
 
+    timer_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     accepted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

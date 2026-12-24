@@ -171,6 +171,13 @@ class Trace:
             raise
         with self.lock:
             event["status"] = "received"
+            usage = getattr(response, "usage", None)
+            if usage is not None:
+                for key, field in (("input", "prompt_tokens"), ("output", "completion_tokens"),
+                                   ("cached", "precached_prompt_tokens")):
+                    value = getattr(usage, field, None)
+                    if type(value) is int and value >= 0:
+                        event[key] = value
             event["latency_ms"] = round((time.monotonic() - started) * 1000, 2)
             if capture:
                 self.calls.extend(model_calls(response))
@@ -262,7 +269,7 @@ def application_server(mode, traces, mock_factory=None):
         submissions.create_client = original
 
 
-def normalized_calls(calls, uuid_to_code):
+def normalized_calls(calls, uuid_to_code, mode):
     """Translate only the UUID of the actual assigned card. Redact malformed arguments."""
     result = []
     for call in calls:
@@ -277,7 +284,7 @@ def normalized_calls(calls, uuid_to_code):
             args = {"task_id": identifier}
         else:
             args = {"invalid_arguments": True}
-        result.append({"source": "model", "name": call["name"], "arguments": args})
+        result.append({"source": "mock" if mode == "mock" else "model", "name": call["name"], "arguments": args})
     return result
 
 
@@ -286,7 +293,7 @@ def nonempty(value):
 
 
 def validate_saved(submission, pack, prompt, response, mode, calls, grade_inputs):
-    from app.core.llm import PROMPT_FEATURES, validate_grade
+    from app.core.llm import PROMPT_FEATURES, validate_grade, inspect_answer, prompt_quality
 
     flags = dict.fromkeys(CHECKS, False)
     if submission is None or pack is None:
@@ -306,6 +313,8 @@ def validate_saved(submission, pack, prompt, response, mode, calls, grade_inputs
                                      and nonempty(item["explanation"]) and (item["fragment"] is None or
                                      (nonempty(item["fragment"]) and item["fragment"] in prompt))
                                      for item in features.values()))
+    quality = analysis.get("quality")
+    flags["structure_ok"] = bool(flags["structure_ok"] and quality and prompt_quality(quality["items"]) == quality)
     if evaluation is None:
         return flags
     evidence = evaluation.evidence or {}
@@ -313,10 +322,15 @@ def validate_saved(submission, pack, prompt, response, mode, calls, grade_inputs
     items = scores.get("items") or {}
     reasons = evidence.get("criteria") or {}
     comparison = evidence.get("reference_comparison")
+    expected_input = {"task": pack, "answer": submission.answer}
+    if calls:
+        facts = inspect_answer(calls[-1]["name"], submission.answer)
+        if facts:
+            expected_input["measurements"] = facts
     flags["reference_ok"] = (nonempty(comparison) and evaluation.feedback == comparison
                              and state.get("rubric") == pack
                              and bool(grade_inputs)
-                             and all(data == {"task": pack, "answer": submission.answer} for data in grade_inputs))
+                             and all(data == expected_input for data in grade_inputs))
     try:
         calculated = validate_grade(pack, {"items": [{"id": key, "score": value, "reason": reasons[key]}
                                                      for key, value in items.items()], "comparison": comparison})
@@ -418,8 +432,12 @@ def run_case(http, auth, assessment_id, candidate_id, case, card, position, mode
         if start is not None:
             row["latency_ms"] = round((time.monotonic() - start) * 1000, 2)
     calls, attempts, grade_inputs = trace.snapshot()
-    row["calls"] = normalized_calls(calls, uuid_to_code)
+    row["calls"] = normalized_calls(calls, uuid_to_code, mode)
     row["model_attempts"] = len(attempts)
+    # Never substitute zero for missing usage, including failed attempts.
+    if mode == "live" and attempts:
+        row["tokens"] = {key: sum(a[key] for a in attempts) if all(key in a for a in attempts) else None
+                         for key in ("input", "output", "cached")}
     details["attempts"] = attempts
     if start is not None:
         try:

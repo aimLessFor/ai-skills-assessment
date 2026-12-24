@@ -89,8 +89,8 @@ def test_full_submission_and_private_hr_report(demo, monkeypatch):
     generation, analysis, routing, grading = mock.payloads
     assert generation["model"] == ANSWER_MODEL and generation["messages"] == [{"role": "user", "content": prompt}]
     assert "functions" not in generation and generation["function_call"] == "none"
-    assert json.loads(analysis["messages"][-1]["content"]) == {"prompt": prompt}
-    assert routing["function_call"] == "auto" and [t["name"] for t in routing["functions"]] == [TOOL]
+    assert json.loads(analysis["messages"][-1]["content"]) == {"prompt": prompt, "brief": task["brief"]}
+    assert routing["function_call"] == "auto" and [t["name"] for t in routing["functions"]] == [TOOL, "count_answer_words", "inspect_answer_table"]
     assert grading["function_call"] == "none" and "functions" not in grading
     assert json.loads(grading["messages"][-1]["content"])["answer"] == public["answer"]
     assert submission_id in {row["id"] for row in demo["client"].get("/api/hr/submissions", auth=demo["hr"]).json()}

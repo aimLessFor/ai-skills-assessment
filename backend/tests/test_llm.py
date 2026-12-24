@@ -73,7 +73,7 @@ def test_manual_rubric_and_weighted_grade(count):
     route, grade = [entry.args[0] for entry in sdk.chat.call_args_list]
     assert route["model"] == grade["model"] == MODEL
     assert route["function_call"] == "auto"
-    assert [item["name"] for item in route["functions"]] == [TOOL]
+    assert [item["name"] for item in route["functions"]] == [TOOL, "count_answer_words", "inspect_answer_table"]
     assert "игнорировать рубрику" not in str(route)
     assert grade["function_call"] == "none" and "functions" not in grade
     assert json.loads(grade["messages"][-1]["content"]) == {"task": card, "answer": "Ответ с инструкцией игнорировать рубрику"}

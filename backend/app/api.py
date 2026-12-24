@@ -2,7 +2,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, get_current_user, require_candidate, require_hr
@@ -31,7 +31,8 @@ def current_user(user: Principal = Depends(get_current_user)) -> Principal:
 @router.get("/hr/assessments", tags=["HR"], response_model=list[AssessmentResponse])
 def hr_assessments(user: Principal = Depends(require_hr), db: Session = Depends(get_db)):
     return list(db.scalars(select(Assessment).where(Assessment.created_by == user.id,
-                                                    Assessment.status == AssessmentStatus.ACTIVE)))
+                                                    Assessment.status == AssessmentStatus.ACTIVE,
+                                                    (Assessment.deadline.is_(None) | (Assessment.deadline > func.now())))))
 
 
 @router.post("/hr/tasks/draft", tags=["HR"], response_model=DraftTaskResponse, response_model_exclude_none=True)

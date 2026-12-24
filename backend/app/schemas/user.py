@@ -27,3 +27,4 @@ class UserResponse(BaseModel):
     full_name: str
     role: UserRole
     created_at: datetime
+    blocked: bool = False

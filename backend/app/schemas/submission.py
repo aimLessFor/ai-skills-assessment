@@ -14,6 +14,7 @@ class SubmissionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     assessment_task_id: uuid.UUID
+    step: int = Field(default=1, ge=1, le=10, strict=True)
     prompt: str = Field(min_length=1)
 
     @field_validator("prompt")
@@ -51,6 +52,7 @@ LLMMode = Literal["mock", "live"]
 
 
 class CandidateSubmissionResponse(BaseModel):
+    step: int = 1
     id: uuid.UUID
     assessment_task_id: uuid.UUID
     prompt: str | None
@@ -82,6 +84,7 @@ class PromptFeatures(BaseModel):
 class PromptAnalysisResponse(BaseModel):
     mode: LLMMode
     features: PromptFeatures
+    quality: dict[str, Any] | None = None
 
 
 class ReportLog(BaseModel):
@@ -92,6 +95,8 @@ class ReportLog(BaseModel):
 
 
 class HRSubmissionSummary(BaseModel):
+    candidate_id: uuid.UUID
+    step: int = 1
     id: uuid.UUID
     assessment_task_id: uuid.UUID
     candidate_name: str

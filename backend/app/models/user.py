@@ -53,6 +53,10 @@ class User(Base):
         default=UserRole.CANDIDATE,
     )
 
+    blocked: Mapped[bool] = mapped_column(default=False, server_default="false")
+    reset_digest: Mapped[str | None] = mapped_column(String(64))
+    reset_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -70,3 +74,12 @@ class User(Base):
         "Submission",
         back_populates="candidate",
     )
+
+
+class Activity(Base):
+    __tablename__ = "activities"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    actor_id: Mapped[uuid.UUID] = mapped_column()
+    event: Mapped[str] = mapped_column(String(60))
+    target_id: Mapped[uuid.UUID] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

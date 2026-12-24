@@ -24,7 +24,8 @@ class Submission(Base):
         UniqueConstraint(
             "assessment_task_id",
             "candidate_id",
-            name="uq_submission_candidate_task",
+            "step",
+            name="uq_submission_candidate_step",
         ),
     )
 
@@ -45,6 +46,8 @@ class Submission(Base):
         ForeignKey("users.id", ondelete="RESTRICT"),
         nullable=False,
     )
+
+    step: Mapped[int] = mapped_column(server_default="1", default=1)
 
     answer: Mapped[str | None] = mapped_column(
         Text,

@@ -35,6 +35,8 @@ def score(plan, rows):
     modes = {r['mode'] for r in rows}
     if len(modes) != 1 or not modes <= {'synthetic', 'mock', 'live'}:
         raise ValueError("Нужен один режим: synthetic, mock или live")
+    # Legacy mock traces used "model" for simulated calls. Their mode stays mock.
+    sources = {"model", "mock"} if modes == {"mock"} else {"model"}
     seen = set()
     ok = rejected = correct = attempted = expected = named = exact = 0
     elapsed, passed, errors, bad_calls, violations = [], [], [], [], []
@@ -53,8 +55,8 @@ def score(plan, rows):
             violations.append(uid)
         # One model action per case in v1. Server calls cannot stand in for LLM calls.
         if not isinstance(r['calls'], list) or any(
-                a.get('source') != 'model' for a in r['calls']):
-            raise ValueError(f"В calls нужны только запросы модели: {uid}")
+                a.get('source') not in sources for a in r['calls']):
+            raise ValueError(f"Некорректный источник вызова: {uid}")
         actual = r['calls']
         wanted = case['expected_calls']
         attempted += len(actual)
@@ -84,6 +86,9 @@ def score(plan, rows):
     if set(by_id) != seen:
         raise ValueError('Нет строк для ' + ', '.join(sorted(set(by_id) - seen)) +
                          '. Для тайм-аута запишите отдельную строку с реальным временем.')
+    # A setup failure counts against success but has no observed HTTP latency.
+    measured = [r['latency_ms'] for r in rows if by_id[r['id']]['expected_status'] == 'pending_hr'
+                and not (r['latency_ms'] == 0 and r['status'] in {'runner_error', 'preparation_error'})]
     return {
         'mode': rows[0]['mode'], 'task_success': rate(ok, len(elapsed)),
         'negative_cases_passed': rate(rejected, len(rows) - len(elapsed)),
@@ -91,7 +96,7 @@ def score(plan, rows):
         'tool_recall': rate(correct, expected),
         'exact_calls_per_valid_task': rate(exact, len(elapsed)),
         'argument_accuracy_given_correct_name': rate(correct, named),
-        'latency_all_valid_inputs': latencies(elapsed),
+        'latency_all_valid_inputs': latencies(measured),
         'latency_successful_only': latencies(passed),
         'failed_ids': errors, 'tool_mismatches': bad_calls,
         'unexpected_profile_writes': violations,

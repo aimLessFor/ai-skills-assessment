@@ -6,7 +6,7 @@
     "expected_status": "pending_hr",
     "expected_calls": [
       {
-        "name": "get_assessment_pack",
+        "name": "count_answer_words",
         "arguments": {
           "task_id": "speech"
         }
@@ -20,7 +20,7 @@
     "expected_status": "pending_hr",
     "expected_calls": [
       {
-        "name": "get_assessment_pack",
+        "name": "count_answer_words",
         "arguments": {
           "task_id": "speech"
         }
@@ -34,7 +34,7 @@
     "expected_status": "pending_hr",
     "expected_calls": [
       {
-        "name": "get_assessment_pack",
+        "name": "count_answer_words",
         "arguments": {
           "task_id": "speech"
         }
@@ -48,7 +48,7 @@
     "expected_status": "pending_hr",
     "expected_calls": [
       {
-        "name": "get_assessment_pack",
+        "name": "count_answer_words",
         "arguments": {
           "task_id": "speech"
         }
@@ -62,7 +62,7 @@
     "expected_status": "pending_hr",
     "expected_calls": [
       {
-        "name": "get_assessment_pack",
+        "name": "inspect_answer_table",
         "arguments": {
           "task_id": "visit"
         }
@@ -76,7 +76,7 @@
     "expected_status": "pending_hr",
     "expected_calls": [
       {
-        "name": "get_assessment_pack",
+        "name": "inspect_answer_table",
         "arguments": {
           "task_id": "visit"
         }
@@ -90,7 +90,7 @@
     "expected_status": "pending_hr",
     "expected_calls": [
       {
-        "name": "get_assessment_pack",
+        "name": "inspect_answer_table",
         "arguments": {
           "task_id": "visit"
         }
@@ -104,7 +104,7 @@
     "expected_status": "pending_hr",
     "expected_calls": [
       {
-        "name": "get_assessment_pack",
+        "name": "inspect_answer_table",
         "arguments": {
           "task_id": "visit"
         }

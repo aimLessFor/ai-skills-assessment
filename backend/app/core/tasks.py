@@ -1,5 +1,6 @@
 """Task publication, immutable rubric versions and candidate access."""
 import re
+from datetime import timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session, aliased
 
 from app.core.llm import manual_task, task_card
 from app.models import Assessment, AssessmentInvitation, AssessmentStatus, AssessmentTask, Task
+from app.models.user import Activity
 from app.schemas.task import PublishedTaskResponse, TaskContent
 
 
@@ -34,6 +36,8 @@ def owned_active_assessment(db: Session, assessment_id: UUID, hr_id: UUID) -> As
                                                     Assessment.created_by == hr_id).with_for_update())
     if assessment is None:
         raise HTTPException(404, "Сессия не найдена")
+    if assessment.deadline and assessment.deadline <= db.scalar(select(func.clock_timestamp())):
+        raise HTTPException(409, "Срок сессии истёк")
     if assessment.status != AssessmentStatus.ACTIVE:
         raise HTTPException(409, "Сессия не активна")
     return assessment
@@ -84,6 +88,7 @@ def publish_task(db: Session, hr_id: UUID, assessment_id: UUID, content: TaskCon
     assignment = AssessmentTask(assessment_id=assessment_id, task=task, position=(position or 0) + 1)
     db.add(assignment)
     db.flush()
+    db.add(Activity(actor_id=hr_id, target_id=assignment.id, event='published'))
     result = published_response(assignment)
     db.commit()
     return result
@@ -99,10 +104,40 @@ def candidate_tasks_query(candidate_id: UUID, *, include_superseded: bool = Fals
         AssessmentInvitation.accepted_at <= AssessmentInvitation.expires_at,
         AssessmentInvitation.accepted_at <= func.statement_timestamp(),
         AssessmentInvitation.revoked_at.is_(None),
-    )).correlate(AssessmentTask)
+        (Assessment.minutes.is_(None) | AssessmentInvitation.timer_start.is_not(None)),
+    )).correlate(AssessmentTask, Assessment)
     query = (select(AssessmentTask.id.label("assessment_task_id"), Task.title, Task.description.label("brief"))
             .join(Task, Task.id == AssessmentTask.task_id)
             .join(Assessment, Assessment.id == AssessmentTask.assessment_id)
             .where(Assessment.status == AssessmentStatus.ACTIVE, membership)
             .order_by(AssessmentTask.assessment_id, AssessmentTask.position))
     return query if include_superseded else query.where(~superseded_assignment())
+
+
+def active_invites(candidate_id):
+    inv = AssessmentInvitation
+    return (select(inv, Assessment).join(Assessment)
+            .where(inv.candidate_id == candidate_id, inv.revoked_at.is_(None),
+                   inv.accepted_at.is_not(None), inv.accepted_at <= inv.expires_at,
+                   inv.accepted_at <= func.statement_timestamp(), Assessment.status == AssessmentStatus.ACTIVE))
+
+
+def cutoff(invitation, assessment):
+    end = assessment.deadline
+    if assessment.minutes and invitation.timer_start:
+        personal = invitation.timer_start + timedelta(minutes=assessment.minutes)
+        end = min(personal, end) if end else personal
+    return end
+
+
+def check_window(db, candidate_id, assignment_id, step):
+    query = active_invites(candidate_id).join(AssessmentTask, AssessmentTask.assessment_id == Assessment.id)
+    row = db.execute(query.where(AssessmentTask.id == assignment_id).with_for_update(of=Assessment, read=True)).first()
+    if not row:
+        raise HTTPException(404, "Назначение недоступно")
+    invitation, assessment = row
+    if step > assessment.max_steps or (assessment.minutes and not invitation.timer_start):
+        raise HTTPException(409, "Попытка недоступна")
+    end = cutoff(invitation, assessment)
+    if end and db.scalar(select(func.clock_timestamp())) >= end:
+        raise HTTPException(409, "Время сессии истекло")

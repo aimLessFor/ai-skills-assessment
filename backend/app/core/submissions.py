@@ -1,5 +1,6 @@
 """Durable, idempotent submission processing without a long database transaction."""
 import hashlib
+import os
 import json
 import logging
 import sys
@@ -19,7 +20,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.llm import (MODEL, LLMOutputError, analyze_prompt, create_client,
                           generate_answer, judge_answer, measure_ms, task_card)
-from app.core.tasks import assessment_pack, candidate_tasks_query
+from app.core.tasks import assessment_pack, candidate_tasks_query, check_window
 from app.models import Assessment, AssessmentTask, Evaluation, InteractionLog, Submission, SubmissionStatus
 from app.schemas.evaluation import EvaluationResponse
 from app.schemas.review import ReviewResponse
@@ -71,7 +72,7 @@ def own_submission(db: Session, candidate_id: UUID, submission_id: UUID) -> Subm
 
 def candidate_response(db: Session, submission: Submission) -> CandidateSubmissionResponse:
     state = submission.processing or {}
-    return CandidateSubmissionResponse(id=submission.id, assessment_task_id=submission.assessment_task_id,
+    return CandidateSubmissionResponse(id=submission.id, step=submission.step, assessment_task_id=submission.assessment_task_id,
                                        prompt=original_prompt(db, submission.id), answer=submission.answer,
                                        status=submission.status, processing_status=processing_status(submission),
                                        stage=state.get("stage"), mode=state.get("mode"), attempt=state.get("attempt", 0),
@@ -100,19 +101,32 @@ def snapshot_for_assignment(db: Session, assignment_id: UUID) -> dict:
 
 
 def reserve_submission(db: Session, candidate_id: UUID, data: SubmissionCreate) -> tuple[UUID, bool]:
-    """Atomically create at most one row and one original prompt for an assignment."""
-    lookup = select(Submission).where(Submission.assessment_task_id == data.assessment_task_id,
+    """Atomically create at most one row and one original prompt for each candidate step."""
+    lookup = select(Submission).where(Submission.assessment_task_id == data.assessment_task_id, Submission.step == data.step,
                                       Submission.candidate_id == candidate_id).with_for_update()
     existing = db.scalar(lookup)
     if existing is None:
         require_assignment(db, candidate_id, data.assessment_task_id)
+        check_window(db, candidate_id, data.assessment_task_id, data.step)
+        previous = None
+        if data.step > 1:
+            previous = db.scalar(select(Submission).where(
+                Submission.assessment_task_id == data.assessment_task_id,
+                Submission.candidate_id == candidate_id, Submission.step == data.step - 1).with_for_update())
+            if not previous or not previous.evaluation or processing_status(previous) != "pending_hr":
+                raise HTTPException(409, "Предыдущая попытка не завершена или HR уже принял решение")
+            if previous.processing.get("mode") != os.getenv("LLM_MODE", "mock"):
+                raise HTTPException(409, "Продолжите в исходном режиме")
         state = {"state": "queued", "stage": "generation", "rubric": snapshot_for_assignment(db, data.assessment_task_id),
                  "attempt": 0, "timings_ms": {}}
+        if previous:
+            state["rubric"] = deepcopy(previous.processing["rubric"])
+            state["mode"] = previous.processing["mode"]
         new_id = uuid4()
-        statement = (insert(Submission).values(id=new_id, assessment_task_id=data.assessment_task_id,
+        statement = (insert(Submission).values(id=new_id, step=data.step, assessment_task_id=data.assessment_task_id,
                                                 candidate_id=candidate_id, status=SubmissionStatus.IN_PROGRESS,
                                                 started_at=func.statement_timestamp(), processing=state)
-                     .on_conflict_do_nothing(constraint="uq_submission_candidate_task").returning(Submission.id))
+                     .on_conflict_do_nothing(constraint="uq_submission_candidate_step").returning(Submission.id))
         inserted_id = db.scalar(statement)
         if inserted_id is not None:
             db.add(InteractionLog(submission_id=inserted_id, role="user", content=data.prompt, sequence_number=1))
@@ -124,6 +138,7 @@ def reserve_submission(db: Session, candidate_id: UUID, data: SubmissionCreate) 
     if (saved_prompt is None and existing.status == SubmissionStatus.NOT_STARTED and existing.answer is None
             and existing.evaluation is None and not existing.interaction_logs):
         require_assignment(db, candidate_id, data.assessment_task_id)
+        check_window(db, candidate_id, data.assessment_task_id, data.step)
         existing.processing = {"state": "queued", "stage": "generation", "attempt": 0, "timings_ms": {},
                                "rubric": snapshot_for_assignment(db, data.assessment_task_id)}
         existing.status = SubmissionStatus.IN_PROGRESS
@@ -207,7 +222,7 @@ def save_processing(db: Session, submission_id: UUID, token: str, state: dict, e
                           total_score=grade["total_score"], feedback=grade["reference_comparison"],
                           evidence={"criteria": grade["evidence"], "reference_comparison": grade["reference_comparison"],
                                     "prompt_analysis": state["prompt_analysis"], "mode": state["mode"],
-                                    "timings_ms": state["timings_ms"]},
+                                    "timings_ms": state["timings_ms"], "tool_result": grade.get("tool_result")},
                           recommendations={"status": "pending_hr", "mode": state["mode"], "draft": recommendations,
                                            "summary": "HR следует проверить указанные критерии и рекомендации."
                                            if recommendations else "HR следует проверить сохранение достигнутого результата."},
@@ -313,7 +328,7 @@ def process_submission(db: Session, candidate_id: UUID, submission_id: UUID, cre
                     persist(fixed_answer=generated["answer"])
                 if state.get("prompt_analysis") is None:
                     state["prompt_analysis"], _ = model_stage("prompt_analysis", "prompt_analysis_ms",
-                                                           lambda trace, save: analyze_prompt(client, prompt, trace=trace, on_tool_call=save))
+                                                           lambda trace, save: analyze_prompt(client, prompt, brief=state["rubric"]["brief"], trace=trace, on_tool_call=save))
                     persist()
                 # Read the durable answer, never trust an answer in the HTTP request or
                 # a transient generator object. Release the read transaction first.
@@ -346,7 +361,7 @@ def hr_submissions_query(hr_id: UUID):
 
 
 def hr_summary(submission: Submission) -> HRSubmissionSummary:
-    return HRSubmissionSummary(id=submission.id, assessment_task_id=submission.assessment_task_id,
+    return HRSubmissionSummary(id=submission.id, candidate_id=submission.candidate_id, step=submission.step, assessment_task_id=submission.assessment_task_id,
                                candidate_name=submission.candidate.full_name, task_title=submission.assessment_task.task.title,
                                status=submission.status, processing_status=processing_status(submission),
                                mode=(submission.processing or {}).get("mode"), started_at=submission.started_at,

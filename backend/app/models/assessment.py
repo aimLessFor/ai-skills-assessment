@@ -58,6 +58,11 @@ class Assessment(Base):
         nullable=False,
     )
 
+    vacancy: Mapped[str | None] = mapped_column(String(255))
+    deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    minutes: Mapped[int | None] = mapped_column()
+    max_steps: Mapped[int] = mapped_column(server_default="1", default=1)
+
     creator: Mapped["User"] = relationship(
         "User",
         back_populates="created_assessments",

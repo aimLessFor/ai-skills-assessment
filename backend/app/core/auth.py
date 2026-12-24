@@ -52,7 +52,7 @@ class Principal:
 def get_current_user(response: Response, credentials: HTTPBasicCredentials = Depends(security),
                      db: Session = Depends(get_db)) -> Principal:
     user = db.scalar(select(User).where(User.email == credentials.username.strip().lower()))
-    if not verify_password(credentials.password, user.hashed_password if user else None):
+    if not verify_password(credentials.password, user.hashed_password if user else None) or user is None or user.blocked:
         db.rollback()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверные учётные данные",
                             headers={"WWW-Authenticate": 'Basic realm="SkillAI local demo"'})
